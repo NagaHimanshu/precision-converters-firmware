@@ -1,7 +1,7 @@
 /* ==========================================================================
    SITE SETTINGS — the only file you need to edit (besides the Google Sheet).
 
-   - Wedding content (program, rooms, venues, contacts, couple names, date)
+   - Wedding content (program, rooms, locations, contacts, couple names, date)
      lives in the Google Sheet, so changing it needs NO redeploy.
    - Everything below changes rarely; after editing this file, redeploy.
    - Text values may use {placeholders}: {bride}, {groom}, {city}, {days}.
@@ -47,9 +47,21 @@ self.SITE_CONFIG = {
       // it) never reach guests' phones: the Apps Script leaves them out (see admin below).
       program: { date: "date", time: "time", event: "event", venue: "venue", note: "note",
         adminOnly: "admin_only", adminNote: "admin_note" },
-      accommodation: { sno: "sno", name: "name", alias: "alias", hotel: "hotel", room: "room", note: "note" },
-      locations: { name: "name", address: "address", mapLink: "map_link", note: "note" },
-      contacts: { name: "name", role: "role", phone: "phone", whatsapp: "whatsapp" },
+      // The whole Accommodation tab reaches only the admin. Guest rows: dates and times are the
+      // guest's; price (per room per night) and paid are typed once per room (on any one of its
+      // rows). Hotel rows (name = stay.hotelRowName below): the hotel's check-in / check-out
+      // times, flexible_checkin (true / yes = flexible; plain text, not a tick box), price
+      // (usual price per night), paid (advance to the hotel) and allotted (rooms it gave us).
+      accommodation: { sno: "sno", name: "name", alias: "alias", hotel: "hotel", room: "room", note: "note",
+        arrivalDate: "arrival_date", arrivalTime: "arrival_time",
+        departureDate: "departure_date", departureTime: "departure_time",
+        price: "price", paid: "paid", people: "people", phone: "phone", travel: "travel", pickup: "pickup",
+        numRooms: "num_rooms",   // guest rows: how many rooms the row takes (blank = 1)
+        checkin: "checkin_time", checkout: "checkout_time", flexible: "flexible_checkin", allotted: "allotted" },
+      locations: { name: "name", address: "address", mapLink: "map_link", note: "note",
+        adminOnly: "admin_only", adminNote: "admin_note" },
+      contacts: { name: "name", role: "role", phone: "phone", whatsapp: "whatsapp",
+        adminOnly: "admin_only", adminNote: "admin_note" },
     },
 
     // Keys used in the Settings tab (column "key").
@@ -64,10 +76,11 @@ self.SITE_CONFIG = {
 
     // Keys in the Settings tab that show or hide a section: value "yes" or "no".
     // If a key is missing or blank, the matching switch under "features" is used.
+    // A list = any of these keys (the first one filled in wins).
     showKeys: {
       program: "show_program",
       stay: "show_stay",
-      venues: "show_venues",
+      venues: ["show_locations", "show_venues"],   // the Locations screen (it was called Venues)
       gallery: "show_gallery",
       contacts: "show_contacts",
     },
@@ -193,6 +206,17 @@ self.SITE_CONFIG = {
     sections: ["stay"],            // only the admin sees these, whatever show_stay etc. say
   },
 
+  /* ---------- Stay (admin only): nights and budget ---------- */
+  stay: {
+    // In the Accommodation tab, a row whose name is this (any capitals) holds a hotel's own
+    // details instead of a guest: times, flexible_checkin, price, paid (advance), allotted.
+    hotelRowName: "HOTEL_DETAIL",
+    // Used for a hotel whose checkin_time / checkout_time is blank (or that has no hotel row).
+    defaultCheckin: "12 PM",
+    defaultCheckout: "11 AM",
+    currency: "₹",                 // put in front of prices
+  },
+
   // An event counts as "happening now" for at most this many hours
   // (or until the next event starts, whichever comes first).
   nowWindowHours: 3,
@@ -211,7 +235,7 @@ self.SITE_CONFIG = {
     tiles: {
       program: "Program",
       stay: "Stay",
-      venues: "Venues",
+      venues: "Locations",
       gallery: "Gallery",
     },
     contactsStrip: "Need help? Call us",
@@ -219,7 +243,7 @@ self.SITE_CONFIG = {
     titles: {
       program: "Program",
       stay: "Where you're staying",
-      venues: "Venues",
+      venues: "Locations",
       gallery: "Gallery",
       contacts: "Contacts",
     },
@@ -243,11 +267,55 @@ self.SITE_CONFIG = {
       noMatch: "No name matches. Try fewer letters, or ask a coordinator.",
       noMatchAction: "Call a coordinator",
       empty: "Room details will be shared soon.",
+
+      // Admin only (the Stay screen is shown only in admin mode).
+      views: { hotels: "By hotel", arrivals: "Arrivals", departures: "Departures" },
+      summaryTitle: "Rooms & budget",
+      // The six tiles; tapping one opens a table per hotel (table.* are its other headings).
+      stats: { rooms: "Rooms", people: "People", free: "Free", cost: "Cost", paid: "Paid", due: "Due" },
+      table: { hotel: "Hotel", used: "Used / Allotted" },
+      overShort: "{count} over",     // in the table's Free column
+      advance: "incl. {advance} advance",   // under a hotel's Paid in the table
+      overAllotment: "{hotel}: {count} rooms over the allotment",
+      unpriced: "Rooms without a price: {count}",
+      undatedRooms: "Rooms without dates: {count}",
+      undatedGuests: "Guests without dates: {count}",
+      wrongOrder: "Rooms that leave before they arrive: {count}",
+      hotelTimes: "Check-in {checkin} · Check-out {checkout}",
+      usualTimes: "(usual times: checkin_time / checkout_time not filled in)",
+      noDetailRow: "(usual times: no {marker} row)",
+      duplicateHotel: "Two {marker} rows for this hotel: the first one is used",
+      flexible: "Flexible check-in",
+      strict: "Fixed check-in times",
+      roomsOf: "Rooms {used} of {allotted} · {free} free",
+      roomsOver: "Rooms {used} of {allotted} · {over} over",
+      roomsUsed: "Rooms {used}",      // a hotel with no allotted number
+      nightsOne: "1 night",
+      nightsMany: "{count} nights",
+      perNight: "{price} / night",
+      perRoomNight: "{price} / room / night",   // a row taking more than one room (num_rooms)
+      roomsCount: "{count} rooms",
+      roomMoney: "Paid {paid} · Due {due}",
+      noPrice: "No price",
+      early: "Early arrival: +1 night",
+      late: "Late departure: +1 night",
+      mixed: "This room's rows have different prices or paid amounts: the first one is used",
+      noDates: "Dates missing",
+      wrongDates: "Departure is before arrival",
+      arrives: "Arrives",
+      leaves: "Leaves",
+      noTime: "—",                   // where a time isn't filled in
+      noDate: "Date not set",       // Arrivals / Departures heading for guests without a date
+      at: "{hotel} · Room {room}",  // Arrivals / Departures: where the guest stays
+      atNoRoom: "{hotel}",
+      people: "{count} people",     // next to a name when the people column is more than 1
+      pickup: "Pickup",
+      call: "Call",
     },
 
     venues: {
       navigate: "Navigate",
-      empty: "Venue details will be shared soon.",
+      empty: "Location details will be shared soon.",
     },
 
     gallery: {
@@ -438,8 +506,8 @@ self.SITE_CONFIG = {
       failed: "Couldn't check the key. Are you online?",
       bar: "🔒 Admin mode",          // small line on the home screen while admin mode is on
       exit: "Exit",
-      badge: "Admin only",          // on Program rows guests don't see
-      noteLabel: "🔒",              // in front of admin_note in the Program
+      badge: "Admin only",          // on Program, Locations and Contacts rows guests don't see
+      noteLabel: "🔒",              // in front of admin_note (Program, Locations, Contacts)
       ended: "Admin mode ended: the admin key was changed.",
     },
 

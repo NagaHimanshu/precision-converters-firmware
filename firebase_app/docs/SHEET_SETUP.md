@@ -97,26 +97,116 @@ The `show_…` rows are optional — see [Showing or hiding sections](#showing-o
 - **Only you see this tab, in admin mode.** Room details are sent to guests personally,
   so guests' phones never receive this tab, and `show_stay` makes no difference.
 
-### Locations
-| name | address | map_link | note |
-|---|---|---|---|
-| Royal Convention Hall | Road No. 1, Banjara Hills | https://maps.app.goo.gl/... | Parking at the back gate |
+#### Times, nights and budget (optional columns)
 
-To get a map link: open the place in Google Maps → **Share** → **Copy link**.
-Only links starting with `http` are used.
+Add any of these columns to the Accommodation tab (anywhere, any order):
+
+| arrival_date | arrival_time | departure_date | departure_time | price | paid | people | num_rooms | phone | travel | pickup |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 31/12/2026 | 6:00 AM | 02/01/2027 | 4:00 PM | 4,500 | 5,000 | 2 | | 9876543210 | Train 12728, Rajahmundry | yes |
+
+- **arrival_date / departure_date**: like the Program's dates (`31/12/2026`, `2026-12-31`,
+  `31 Dec 2026`). **arrival_time / departure_time**: `6:00 AM`, `6 pm`, `18:00`. A blank
+  time counts as the hotel's check-in / check-out time (so no extra night).
+- **price**: the room's price **per night**. **paid**: what is already paid for the room.
+  `4500`, `4,500` and `₹4,500` all work. People sharing a room have one row each with the
+  same **hotel** and **room**: the room is counted **once**, so type price and paid on just
+  one of those rows (the first one filled in is used).
+- **people**: how many **people** the row stands for (blank = 1), e.g. `4` for "Ravi &
+  family". Only a head count (People tile, "4 people" by the name): it never changes the cost.
+- **num_rooms**: how many **rooms** the row takes (blank = 1). "Ravi & family" with
+  `num_rooms` 5 = 5 rooms: Rooms / Free count 5 and the cost is 5 × nights × price — no need
+  to copy the row 5 times. `paid` on that row is the total for all its rooms. (Copies of a
+  row with the **same room number** are still one room; copies with **no** room number are
+  one room each.)
+- **phone** (a Call link), **travel** (train / flight / bus, shown as typed), **pickup**
+  (`yes` = shows a Pickup badge).
+
+#### Hotel rows (HOTEL_DETAIL)
+
+Each hotel gets **one row of its own** in the same tab, best at the top. Type
+`HOTEL_DETAIL` as its **name** and the hotel in **hotel**, exactly as the guests' rows
+call it. It isn't a guest: it never shows in the list, the search or the people count.
+
+| name | hotel | price | paid | allotted | checkin_time | checkout_time | flexible_checkin |
+|---|---|---|---|---|---|---|---|
+| HOTEL_DETAIL | Townhall old | 3,000 | 20,000 | 10 | 12 PM | 11 AM | |
+| HOTEL_DETAIL | Townhall new | 4,500 | | 6 | 2 PM | 12 PM | true |
+| Priyanka | Townhall old | | 5,000 | | | | |
+
+- **hotel**: the name the site uses for that hotel. Guests' rows belong to it when their
+  **hotel** is spelled the same (capitals and spaces don't matter), so short names like
+  `Townhall old` / `Townhall new` are fine. Nothing here has to match the Locations tab,
+  and guests never see these names.
+- **price**: the hotel's usual price **per night**, used for every room of that hotel that
+  has no price on its own rows. A price on a guest row (e.g. a suite) wins for that room.
+- **paid**: an **advance paid to the hotel** (not for one room). It is added to the
+  hotel's Paid and taken off its Due.
+- **allotted**: how many rooms the hotel gave you. **Free** = allotted − rooms in use (each
+  room number counts once; a guest with no room number yet counts as a room). More rooms
+  than allotted → a warning "… rooms over the allotment".
+- **checkin_time / checkout_time**: e.g. `12 PM`, `11 AM`. Blank (or no HOTEL_DETAIL row
+  for that hotel) = the usual times in `site-config.js` (`stay.defaultCheckin` /
+  `defaultCheckout`, now 12 PM / 11 AM).
+- **flexible_checkin**: type `true` (or `yes`) = flexible check-in. Anything else, or
+  blank, = fixed times. Type it as plain text — **don't** use Insert → Checkbox (a
+  tick-box cell refuses typed words: "data validation failed"). If the column already has
+  tick boxes: select its cells → **Data → Data validation → Remove rule**, then type.
+- On guest rows these hotel columns are ignored. Hotels show in the order of their
+  HOTEL_DETAIL rows. A second HOTEL_DETAIL row for the same hotel is ignored (the hotel
+  shows a warning). The word `HOTEL_DETAIL` itself is set in `site-config.js`
+  (`stay.hotelRowName`).
+
+- **Nights are worked out by the site** — don't type them. A shared room runs from its
+  earliest arrival to its latest departure. How the nights are counted depends on the
+  hotel's **flexible_checkin**:
+  - **true**: the hours from arrival to departure, in whole days rounded up (at least 1).
+    31 Dec 6 AM → 2 Jan 4 PM = 58 hours = **3 nights**.
+  - **anything else** (fixed times): arriving before check-in adds the night before; leaving
+    after check-out adds the night after. With check-in 12 PM and check-out 11 AM, the same
+    guest is **4 nights**, and the room says "Early arrival: +1 night" and "Late departure:
+    +1 night".
+- The Stay screen shows **Rooms & budget** at the top: six tiles — Rooms, People, Free,
+  Cost, Paid, Due — plus warnings (rooms without dates or a price, hotels over their
+  allotment). **Tap a tile** (the small ⌄ in its corner) for a table per hotel: Rooms,
+  People and Free open *Used / Allotted · Free · People*; Cost, Paid and Due open
+  *Cost · Paid · Due* (Paid shows the advance included). The tapped tile's column is
+  highlighted; tap it again to close. Below, each hotel shows its times and "Rooms 8 of
+  10 · 2 free", then each room's nights, cost, paid and due. **Arrivals** and
+  **Departures** list everyone by day and time, with travel, pickup and Call — handy for
+  arranging pickups and drops. The search box works in all three.
+
+### Locations
+| name | address | map_link | note | admin_only | admin_note |
+|---|---|---|---|---|---|
+| Royal Convention Hall | Road No. 1, Banjara Hills | https://maps.app.goo.gl/... | Parking at the back gate | | |
+| Hotel Sapphire, Kakinada | Main Road, Kakinada | https://maps.app.goo.gl/... | | | Manager: Rao |
+
+This tab is the **Locations** screen (it used to be called Venues): the wedding venues
+and the **hotels** guests may want to find. To get a map link: open the place in Google
+Maps → **Share** → **Copy link**. Only links starting with `http` are used.
+
+- The names here are for guests and are **not linked** to the Accommodation tab: write
+  them however reads best.
+- **admin_only** (optional): `yes` = guests don't see this place at all (e.g. a hotel only
+  family stays in). **admin_note** (optional): a note only you see.
 
 ### Contacts
-| name | role | phone | whatsapp |
-|---|---|---|---|
-| Suresh | Rooms & check-in | 9876543210 | yes |
+| name | role | phone | whatsapp | admin_only | admin_note |
+|---|---|---|---|---|---|
+| Suresh | Rooms & check-in | 9876543210 | yes | | |
+| Ramu | Driver (family car) | 9876543211 | yes | yes | Car keys with Ravi |
 
 - **phone**: 10-digit numbers get the country code from `site-config.js`
   (`whatsappCountryCode`). Or write it in full: `+91 98765 43210`.
 - **whatsapp**: `no` hides the WhatsApp button; anything else shows it.
+- **admin_only** (optional): `yes` = a contact only you see, in admin mode (marked
+  "Admin only"), e.g. drivers, caterers, hotel managers. Guests' phones never receive it.
+- **admin_note** (optional): a note only you see, under the contact.
 
 ## Showing or hiding sections
 
-Program, Stay, Venues, Gallery and Contacts can each be hidden — the home tile
+Program, Stay, Locations, Gallery and Contacts can each be hidden — the home tile
 disappears and the screen can't be opened, even from an old link. The data in
 the tab stays as it is, so you can fill it in early.
 
@@ -126,7 +216,7 @@ In the **Settings** tab add a row (column `key`, column `value`):
 |---|---|
 | show_program | yes |
 | show_stay | no |
-| show_venues | yes |
+| show_locations | yes |
 | show_gallery | no |
 | show_contacts | yes |
 | gallery_uploads | yes |
@@ -143,6 +233,8 @@ In the **Settings** tab add a row (column `key`, column `value`):
   1–5 minutes; no redeploy.
 - The photos themselves are not in this Sheet: they are in a Drive folder, listed
   in a separate private spreadsheet that the Gallery setup creates.
+- `show_locations` shows or hides the Locations screen. The old key `show_venues` still
+  works too (if both are filled in, `show_locations` wins).
 - `show_stay` does nothing any more: Stay only shows in admin mode (below).
 - Hidden only means "not shown in the app": a hidden section's tab still reaches every
   phone. For anything private use `admin_only` / `admin_` columns, or the Accommodation
@@ -154,8 +246,9 @@ Admin mode lets you see the private parts on the site. Tap the countdown on the 
 screen ("10 days to go") **5 times quickly**. A box asks for the 6-digit **admin key** (number
 keypad, typed as dots; the eye button shows them; then tap **Open**). The taps alone do nothing; only the
 right key turns it on. While it is on, the home screen
-shows "🔒 Admin mode · Exit" at the bottom, the **Stay** tile appears, and **Program**
-shows the `admin_only` rows and the `admin_note` notes. The phone stays in admin mode
+shows "🔒 Admin mode · Exit" at the bottom, the **Stay** tile appears (with times, nights
+and budget), and **Program**, **Locations** and **Contacts** show their `admin_only` rows
+(marked "Admin only") and `admin_note` notes. The phone stays in admin mode
 until you tap **Exit**, which goes straight back to the guest view.
 
 The whole **Accommodation** tab is admin-only (no extra columns needed): guests' phones

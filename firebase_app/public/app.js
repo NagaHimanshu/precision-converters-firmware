@@ -102,6 +102,7 @@
     eyeOff: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    chevron: '<path d="M6 9.5l6 6 6-6"/>',
   };
 
   const SPRIG =
@@ -201,8 +202,9 @@
     m.info = s;
     m.vars = { bride: s.bride, groom: s.groom, city: s.city };
     m.visible = {};
-    for (const [section, key] of Object.entries(CFG.sheet.showKeys)) {
-      const v = values[norm(key)] || "";
+    for (const [section, keys] of Object.entries(CFG.sheet.showKeys)) {
+      // A list of keys: the first one filled in wins (show_locations, then the older show_venues).
+      const v = [].concat(keys).map((k) => values[norm(k)] || "").find(Boolean) || "";
       m.visible[section] = YES.test(v) ? true : NO.test(v) ? false : !!CFG.features[section];
     }
     return m;
@@ -467,17 +469,82 @@
     }
   }
 
-  /* ---------- Stay ---------- */
+  /* ---------- Stay (admin only: hotels, rooms, times, nights, budget) ---------- */
 
-  let stayIndex = [];
+  let stayGuests = [];        // every guest row, in display order (hotel, then room), with search keys
+  let stayRooms = [];         // the rooms they make (StayMath.rooms), in the same order
+  let stayHotels = [];        // [{ key, name, details, rooms, sums }] in display order
+  let stayHotelOf = null;     // hotel key -> its details (hotelDetails)
+  let stayView = "hotels";    // hotels | arrivals | departures
+  let stayOpenTile = null;    // the summary tile whose table is open (rooms … due), or null
 
-  // Rows grouped by hotel (in the order hotels first appear, no hotel last),
-  // then sorted by room within each hotel.
+  // Which table each summary tile opens, and the column it lights up in it.
+  const TILE_TABLES = { rooms: "rooms", people: "rooms", free: "rooms", cost: "money", paid: "money", due: "money" };
+
+  // "₹1,71,000"; paid more than the cost: "-₹500".
+  function money(n) {
+    return (n < 0 ? "-" : "") + CFG.stay.currency +
+      new Intl.NumberFormat(CFG.locale, { maximumFractionDigits: 2 }).format(Math.abs(n));
+  }
+
+  // "6:00 pm" from minutes after midnight.
+  function clock(minutes) {
+    return new Intl.DateTimeFormat(CFG.locale, { hour: "numeric", minute: "2-digit" })
+      .format(new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60));
+  }
+
+  function shortDate(date) {
+    return new Intl.DateTimeFormat(CFG.locale, { weekday: "short", day: "numeric", month: "short" }).format(date);
+  }
+
+  // The hotels' own rows in the Accommodation tab: name = CFG.stay.hotelRowName (HOTEL_DETAIL),
+  // hotel = the hotel as the guests' rows call it (nothing is looked up in other tabs). They
+  // hold the check-in / check-out times (blank = the usual times in site-config.js; 12 PM /
+  // 11 AM if unreadable), flexible_checkin (true / yes = flexible), price (the usual price per
+  // night), paid (an advance paid to the hotel) and allotted (rooms the hotel gave us).
+  // A second row for the same hotel is ignored (duplicate). -> { order: [keys], of(key) }
+  function hotelDetails(rows) {
+    const time = (text, fallback) => { const m = parseTime(text); return m != null ? m : fallback; };
+    const usual = { checkin: time(CFG.stay.defaultCheckin, 720), checkout: time(CFG.stay.defaultCheckout, 660) };
+    const byKey = {};
+    const order = [];
+    for (const r of rows) {
+      const key = norm(r.hotel);
+      if (!key) continue;
+      if (byKey[key]) { byKey[key].duplicate = true; continue; }
+      const checkin = parseTime(StayMath.timeText(r.checkin));
+      const checkout = parseTime(StayMath.timeText(r.checkout));
+      order.push(key);
+      byKey[key] = {
+        name: r.hotel, defined: true, duplicate: false,
+        checkin: checkin != null ? checkin : usual.checkin,
+        checkout: checkout != null ? checkout : usual.checkout,
+        timesSet: checkin != null || checkout != null,
+        flexible: YES.test(r.flexible || ""),
+        price: StayMath.amount(r.price),
+        advance: StayMath.amount(r.paid) || 0,
+        allotted: StayMath.amount(r.allotted),
+      };
+    }
+    const none = Object.assign({ name: "", defined: false, duplicate: false, timesSet: false, flexible: false,
+      price: null, advance: 0, allotted: null }, usual);
+    return { order, of: (key) => byKey[key] || none };
+  }
+
+  // Hotels in the order of their HOTEL_DETAIL rows, then any other hotel in the order its
+  // guests first appear, no hotel last; guests sorted by room inside each hotel; guests
+  // sharing a room become one room.
   function prepareStay() {
-    const rows = model.accommodation.ok ? model.accommodation.rows.slice() : [];
-    const numeric = rows.every((r) => r.sno === "" || !isNaN(+r.sno));
-    if (numeric) rows.sort((a, b) => (+a.sno || 0) - (+b.sno || 0));
+    const all = model.accommodation.ok ? model.accommodation.rows.slice() : [];
+    const numeric = all.every((r) => r.sno === "" || !isNaN(+r.sno));
+    if (numeric) all.sort((a, b) => (+a.sno || 0) - (+b.sno || 0));
+    const marker = norm(CFG.stay.hotelRowName);
+    const isHotelRow = (r) => !!marker && norm(r.name) === marker;
+    const hotels = hotelDetails(all.filter(isHotelRow));
+    const rows = all.filter((r) => !isHotelRow(r));
+
     const hotelRank = {};
+    for (const k of hotels.order) hotelRank[k] = Object.keys(hotelRank).length;
     for (const r of rows) {
       const k = norm(r.hotel);
       if (k && !(k in hotelRank)) hotelRank[k] = Object.keys(hotelRank).length;
@@ -488,63 +555,265 @@
     rows.sort((a, b) => (rank(a) - rank(b)) || byRoom(a, b));
 
     // Searchable by name and by any alias (comma-separated). Aliases are never shown.
-    stayIndex = rows.map((r) => {
-      const keys = [r.name, ...String(r.alias || "").split(",")].map(norm).filter(Boolean)
-        .map((n) => ({ n, compact: n.replace(/ /g, "") }));
-      return { r, keys };
+    stayGuests = rows.map((r) => Object.assign({}, r, {
+      keys: [r.name, ...String(r.alias || "").split(",")].map(norm).filter(Boolean)
+        .map((n) => ({ n, compact: n.replace(/ /g, "") })),
+      hotelKey: norm(r.hotel),
+      arriveDay: parseDate(r.arrivalDate), arriveMin: parseTime(StayMath.timeText(r.arrivalTime)),
+      leaveDay: parseDate(r.departureDate), leaveMin: parseTime(StayMath.timeText(r.departureTime)),
+    }));
+    stayHotelOf = hotels.of;
+    stayRooms = StayMath.rooms(stayGuests, stayHotelOf);
+
+    const keys = Object.keys(hotelRank).sort((a, b) => hotelRank[a] - hotelRank[b]);
+    if (stayGuests.some((g) => !g.hotelKey)) keys.push("");
+    stayHotels = keys.map((key) => {
+      const details = stayHotelOf(key);
+      const rooms = stayRooms.filter((r) => r.hotelKey === key);
+      const guest = stayGuests.find((g) => g.hotelKey === key);
+      return { key, name: details.name || (guest && guest.hotel) || "", details, rooms,
+        sums: StayMath.hotelSums(rooms, details) };
     });
   }
 
   function renderStay() {
-    $("stay-search-label").textContent = T.stay.searchLabel;
+    const S = T.stay;
+    $("stay-search-label").textContent = S.searchLabel;
     const input = $("stay-search");
-    input.placeholder = T.stay.searchPlaceholder;
-    $("stay-search-hint").textContent = T.stay.searchHint;
+    input.placeholder = S.searchPlaceholder;
+    $("stay-search-hint").textContent = S.searchHint;
     const list = $("stay-list");
     const count = $("stay-count");
+    const ready = model.accommodation.ok && (stayGuests.length > 0 || stayHotels.length > 0);
+    renderStaySummary(ready);
+    renderStayViews(ready);
 
     if (!model.accommodation.ok) {
       count.textContent = "";
       return list.replaceChildren(h("li", { class: "message" }, T.status.dataUpdating));
     }
-    if (!stayIndex.length) {
+    if (!ready) {
       count.textContent = "";
-      return list.replaceChildren(h("li", { class: "message" }, T.stay.empty));
+      return list.replaceChildren(h("li", { class: "message" }, S.empty));
     }
 
     const tokens = norm(input.value).split(" ").filter(Boolean);
-    const matches = stayIndex.filter((x) => x.keys.some((k) =>
+    const matches = stayGuests.filter((g) => g.keys.some((k) =>
       tokens.every((t) => k.n.includes(t) || k.compact.includes(t))));
 
     count.textContent = !tokens.length || !matches.length ? "" :
-      matches.length === 1 ? T.stay.resultsOne : fill(T.stay.resultsMany, { count: matches.length });
+      matches.length === 1 ? S.resultsOne : fill(S.resultsMany, { count: matches.length });
 
-    if (!matches.length) {
+    if (tokens.length && !matches.length) {
       return list.replaceChildren(h("li", { class: "no-match" },
-        h("p", null, T.stay.noMatch),
+        h("p", null, S.noMatch),
         isVisible("contacts") && h("a", { class: "btn btn-outline", href: "#contacts" },
-          icon("phone"), T.stay.noMatchAction)));
+          icon("phone"), S.noMatchAction)));
     }
+    list.replaceChildren(...(stayView === "hotels" ? stayByHotel(new Set(matches), !tokens.length) :
+      stayByTime(matches, stayView === "arrivals")));
+  }
 
+  // Six tiles for everyone (whatever is typed in the search box). Tapping one opens its
+  // table per hotel under the tiles (Rooms / People / Free: rooms; Cost / Paid / Due: money)
+  // with that tile's column lit; tapping it again closes it.
+  function renderStaySummary(ready) {
+    const box = $("stay-summary");
+    if (!ready) return box.replaceChildren();
+    const S = T.stay;
+    const t = StayMath.overall(stayHotels.map((x) => x.sums));
+    const values = { rooms: t.rooms, people: t.people, free: t.free == null ? S.noTime : t.free,
+      cost: money(t.cost), paid: money(t.paid), due: money(t.due) };
+    const tiles = Object.keys(TILE_TABLES).map((key) => {
+      const open = stayOpenTile === key;
+      return h("button", { type: "button", class: "stat" + (open ? " is-open" : ""), "data-tile": key,
+        "aria-expanded": String(open), "aria-controls": "stay-table",
+        onclick: () => {
+          stayOpenTile = open ? null : key;
+          renderStaySummary(true);
+          const again = box.querySelector('[data-tile="' + key + '"]');   // redrawn: keep the focus on it
+          if (again) again.focus({ preventScroll: true });
+        } },
+        h("span", { class: "stat-more" }, icon("chevron")),
+        h("small", null, S.stats[key]), h("strong", null, values[key]));
+    });
+    const warnings = [
+      t.unpriced && fill(S.unpriced, { count: t.unpriced }),
+      t.undatedRooms && fill(S.undatedRooms, { count: t.undatedRooms }),
+      t.undatedGuests && fill(S.undatedGuests, { count: t.undatedGuests }),
+      t.wrongOrder && fill(S.wrongOrder, { count: t.wrongOrder }),
+      ...stayHotels.filter((x) => x.sums.over).map((x) =>
+        fill(S.overAllotment, { hotel: x.name || S.noHotel, count: x.sums.over })),
+    ].filter(Boolean);
+    box.replaceChildren(h("section", { class: "card stay-summary" },
+      h("h3", null, S.summaryTitle),
+      h("div", { class: "stats" }, tiles),
+      stayOpenTile && stayTable(TILE_TABLES[stayOpenTile], stayOpenTile),
+      warnings.map((w) => h("p", { class: "stay-flag" }, "⚠ " + w))));
+  }
+
+  // The per-hotel table a summary tile opens; lit = the column of the tile that opened it.
+  function stayTable(kind, lit) {
+    const S = T.stay;
+    const cols = kind === "rooms" ? [
+      ["rooms", S.table.used, (x) => (x.sums.allotted != null ? x.sums.used + " / " + x.sums.allotted : String(x.sums.used))],
+      ["free", S.stats.free, (x) => (x.sums.over ? fill(S.overShort, { count: x.sums.over }) :
+        x.sums.free != null ? String(x.sums.free) : S.noTime)],
+      ["people", S.stats.people, (x) => String(x.sums.people)],
+    ] : [
+      ["cost", S.stats.cost, (x) => money(x.sums.cost)],
+      ["paid", S.stats.paid, (x) => [money(x.sums.paid),
+        x.sums.advance ? h("small", null, fill(S.advance, { advance: money(x.sums.advance) })) : null]],
+      ["due", S.stats.due, (x) => money(x.sums.due)],
+    ];
+    const cell = (tag, key, ...kids) => h(tag, { class: key === lit ? "is-lit" : null }, ...kids);
+    return h("div", { class: "stay-table-wrap", id: "stay-table" },
+      h("table", { class: "stay-table", "data-table": kind },
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, S.table.hotel),
+          cols.map(([key, label]) => cell("th", key, label)))),
+        h("tbody", null, stayHotels.map((x) => h("tr", null,
+          h("th", { scope: "row" }, x.name || S.noHotel),
+          cols.map(([key, , value]) => cell("td", key, value(x))))))));
+  }
+
+  function renderStayViews(ready) {
+    const box = $("stay-views");
+    box.hidden = !ready;
+    box.replaceChildren(...Object.entries(T.stay.views).map(([view, label]) =>
+      h("button", { type: "button", class: "seg" + (view === stayView ? " is-on" : ""),
+        "aria-pressed": String(view === stayView), "data-view": view,
+        onclick: () => { stayView = view; renderStay(); } }, label)));
+  }
+
+  function nightsText(n) {
+    return n === 1 ? T.stay.nightsOne : fill(T.stay.nightsMany, { count: n });
+  }
+
+  // "Thu, 31 Dec, 6:00 am"; what was typed when it can't be read; "—" when blank.
+  function when(day, minutes, typedDate, typedTime) {
+    const parts = [day ? shortDate(day) : typedDate, minutes != null ? clock(minutes) : typedTime];
+    return parts.filter(Boolean).join(", ") || T.stay.noTime;
+  }
+
+  // By hotel: each hotel's times and rooms, then its rooms with the matching guests.
+  // showEmpty: also hotels none of whose guests match (when nothing is searched for).
+  function stayByHotel(matched, showEmpty) {
+    return stayHotels.map((hotel) => {
+      const shown = hotel.rooms.map((room) => ({ room, guests: room.guests.filter((x) => matched.has(x)) }))
+        .filter((x) => x.guests.length);
+      if (!shown.length && !showEmpty) return null;
+      let n = 0;
+      return h("li", { class: "stay-group" },
+        hotelHead(hotel),
+        shown.length ? h("ol", { class: "stay-rooms" }, shown.map(({ room, guests }) => roomItem(room, guests, () => ++n))) : null);
+    }).filter(Boolean);
+  }
+
+  function hotelHead(hotel) {
+    const S = T.stay;
+    const d = hotel.details;
+    const t = hotel.sums;
+    const rooms = t.allotted == null ? fill(S.roomsUsed, t) : t.over ? fill(S.roomsOver, t) : fill(S.roomsOf, t);
+    return h("div", { class: "stay-hotel-head" },
+      h("h3", { class: "stay-hotel-title" }, h("span", null, hotel.name || S.noHotel)),
+      h("p", { class: "stay-hotel-meta" },
+        fill(S.hotelTimes, { checkin: clock(d.checkin), checkout: clock(d.checkout) }) + " · " +
+        (d.flexible ? S.flexible : S.strict) +
+        (d.defined ? (d.timesSet ? "" : " " + S.usualTimes) : " " + fill(S.noDetailRow, { marker: CFG.stay.hotelRowName }))),
+      h("p", { class: "stay-hotel-meta stay-hotel-rooms" }, rooms),
+      d.duplicate && h("p", { class: "stay-flag" }, "⚠ " + fill(S.duplicateHotel, { marker: CFG.stay.hotelRowName })));
+  }
+
+  function roomItem(room, guests, nextNumber) {
+    const S = T.stay;
+    const st = room.stay;
+    const flags = [
+      st.error === "dates" && S.noDates,
+      st.error === "order" && S.wrongDates,
+      st.early && S.early,
+      st.late && S.late,
+      room.mixed && S.mixed,
+    ].filter(Boolean);
+    const price = room.price == null ? S.noPrice :
+      fill(room.count > 1 ? S.perRoomNight : S.perNight, { price: money(room.price) });
+    const many = room.count > 1 ? fill(S.roomsCount, { count: room.count }) : "";
+    const paid = room.due != null ? fill(S.roomMoney, { paid: money(room.paid || 0), due: money(room.due) }) :
+      room.paid != null ? S.stats.paid + " " + money(room.paid) : "";
+    return h("li", { class: "stay-room" },
+      h("div", { class: "stay-room-head" },
+        room.room && h("div", { class: "room" }, h("small", null, S.room), h("strong", null, room.room)),
+        h("div", { class: "stay-room-info" },
+          (many || st.nights != null) && h("p", { class: "stay-room-nights" },
+            [many, st.nights != null ? nightsText(st.nights) : "", room.cost != null ? money(room.cost) : ""]
+              .filter(Boolean).join(" · ")),
+          h("p", null, [price, paid].filter(Boolean).join(" · ")),
+          flags.map((f) => h("p", { class: "stay-flag" }, "⚠ " + f)))),
+      h("ol", { class: "stay-rows" }, guests.map((g) => guestItem(g, nextNumber()))));
+  }
+
+  function guestItem(g, n) {
+    const S = T.stay;
+    const people = StayMath.amount(g.people);
+    const timed = g.arrivalDate || g.arrivalTime || g.departureDate || g.departureTime;
+    return h("li", { class: "stay-row" },
+      h("span", { class: "stay-num" }, n + "."),
+      h("div", null,
+        h("div", { class: "stay-name" }, g.name,
+          people > 1 && h("span", { class: "stay-people" }, fill(S.people, { count: people }))),
+        timed && h("p", { class: "stay-times" }, h("small", null, S.arrives), " " + when(g.arriveDay, g.arriveMin, g.arrivalDate, g.arrivalTime)),
+        timed && h("p", { class: "stay-times" }, h("small", null, S.leaves), " " + when(g.leaveDay, g.leaveMin, g.departureDate, g.departureTime)),
+        guestExtras(g),
+        g.note && h("div", { class: "stay-note" }, g.note)));
+  }
+
+  // Travel details, a Pickup badge and a Call link, when filled in.
+  function guestExtras(g) {
+    const S = T.stay;
+    const pickup = YES.test(g.pickup || "");
+    const number = g.phone ? intlNumber(g.phone) : "";
+    if (!g.travel && !pickup && !number) return null;
+    return h("p", { class: "stay-extras" },
+      g.travel && h("span", null, g.travel),
+      pickup && h("span", { class: "badge badge-pickup" }, S.pickup),
+      number && h("a", { class: "map-link", href: "tel:+" + number }, icon("phone"), S.call));
+  }
+
+  // Arrivals / Departures: guests by day and time (no date last), with where they stay.
+  function stayByTime(guests, arrivals) {
+    const S = T.stay;
+    const dayOf = (g) => (arrivals ? g.arriveDay : g.leaveDay);
+    const minOf = (g) => { const m = arrivals ? g.arriveMin : g.leaveMin; return m != null ? m : 1440; };
+    const sorted = guests.slice().sort((a, b) => {
+      const da = dayOf(a);
+      const db = dayOf(b);
+      if (!da || !db) return !da - !db;
+      return (da - db) || (minOf(a) - minOf(b)) || a.name.localeCompare(b.name);
+    });
     const groups = [];
-    for (const { r } of matches) {
-      let g = groups[groups.length - 1];
-      if (!g || g.key !== norm(r.hotel)) groups.push((g = { key: norm(r.hotel), hotel: r.hotel, rows: [] }));
-      g.rows.push(r);
+    for (const g of sorted) {
+      const day = dayOf(g);
+      const key = day ? day.getTime() : "none";
+      let grp = groups[groups.length - 1];
+      if (!grp || grp.key !== key) groups.push((grp = { key, day, guests: [] }));
+      grp.guests.push(g);
     }
-
-    list.replaceChildren(...groups.map((g) =>
-      h("li", { class: "stay-group" },
-        h("h3", { class: "stay-hotel-title" }, g.hotel || T.stay.noHotel),
-        h("ol", { class: "stay-rows" }, g.rows.map((r, i) =>
-          h("li", { class: "stay-row" },
-            h("span", { class: "stay-num" }, i + 1 + "."),
-            h("div", null,
-              h("div", { class: "stay-name" }, r.name),
-              r.note && h("div", { class: "stay-note" }, r.note)),
-            r.room && h("div", { class: "room" }, h("small", null, T.stay.room), h("strong", null, r.room)))))
-      )
-    ));
+    return groups.map((grp) => h("li", { class: "stay-group" },
+      h("div", { class: "stay-hotel-head" },
+        h("h3", { class: "stay-hotel-title" }, h("span", null, grp.day ? formatDate(grp.day, false) : S.noDate))),
+      h("ol", { class: "stay-rows" }, grp.guests.map((g) => {
+        const minutes = arrivals ? g.arriveMin : g.leaveMin;
+        const typed = arrivals ? g.arrivalTime : g.departureTime;
+        const hotel = g.hotel || S.noHotel;
+        return h("li", { class: "stay-row stay-time-row" },
+          h("span", { class: "stay-clock" }, minutes != null ? clock(minutes) : typed || S.noTime),
+          h("div", null,
+            h("div", { class: "stay-name" }, g.name,
+              StayMath.amount(g.people) > 1 && h("span", { class: "stay-people" }, fill(S.people, { count: StayMath.amount(g.people) }))),
+            h("p", { class: "stay-times" }, g.room ? fill(S.at, { hotel, room: g.room }) : fill(S.atNoRoom, { hotel }),
+              StayMath.amount(g.numRooms) > 1 ? " · " + fill(S.roomsCount, { count: Math.round(StayMath.amount(g.numRooms)) }) : ""),
+            guestExtras(g),
+            g.note && h("div", { class: "stay-note" }, g.note)));
+      }))));
   }
 
   /* ---------- Venues ---------- */
@@ -556,14 +825,21 @@
     if (!table.rows.length) return body.replaceChildren(h("p", { class: "message" }, T.venues.empty));
     body.replaceChildren(...table.rows.map((loc) => {
       const url = safeUrl(loc.mapLink);
-      return h("article", { class: "card" },
-        h("h3", null, loc.name),
+      return h("article", { class: "card" + (YES.test(loc.adminOnly || "") ? " is-admin" : "") },
+        h("h3", null, loc.name, adminBadge(loc)),
         loc.address && h("p", null, loc.address),
         loc.note && h("p", null, loc.note),
+        loc.adminNote && h("p", { class: "admin-note" }, T.admin.noteLabel + " " + loc.adminNote),
         url && h("div", { class: "actions" },
           h("a", { class: "btn", href: url, target: "_blank", rel: "noopener" },
             icon("navigate"), T.venues.navigate)));
     }));
+  }
+
+  // Only the admin's phone ever gets admin_ columns and admin_only rows (the Apps Script
+  // leaves them out for guests), so these show only in admin mode.
+  function adminBadge(row) {
+    return YES.test(row.adminOnly || "") && h("span", { class: "badge badge-admin" }, T.admin.badge);
   }
 
   /* ---------- Gallery ---------- */
@@ -859,9 +1135,10 @@
     body.replaceChildren(...table.rows.map((c) => {
       const number = intlNumber(c.phone);
       const hasWhatsapp = !/^(n|no|false|0)$/i.test(c.whatsapp);
-      return h("article", { class: "card" },
-        h("h3", null, c.name),
+      return h("article", { class: "card" + (YES.test(c.adminOnly || "") ? " is-admin" : "") },
+        h("h3", null, c.name, adminBadge(c)),
         c.role && h("p", null, c.role),
+        c.adminNote && h("p", { class: "admin-note" }, T.admin.noteLabel + " " + c.adminNote),
         h("div", { class: "actions" },
           h("a", { class: "btn", href: "tel:+" + number }, icon("phone"), T.contacts.call),
           hasWhatsapp && h("a", { class: "btn btn-outline", href: fill(CFG.whatsappUrl, { number }), target: "_blank", rel: "noopener" },

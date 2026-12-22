@@ -122,6 +122,180 @@
     });
   }, { timeoutMs: 15000 });
 
+  var S = function () { return self.SITE_CONFIG.text.stay; };
+  var count = function (text, n) { return text.replace("{count}", n); };
+  var fill = function (text, vars) { return text.replace(/\{(\w+)\}/g, function (m, k) { return k in vars ? vars[k] : m; }); };
+  var texts = function (f, sel) { return [].map.call(doc(f).querySelectorAll(sel), function (n) { return n.textContent; }); };
+
+  function intoAdmin(f) {
+    return homeReady(f).then(function () {
+      tapCountdown(f, 5);
+      typeKey(f, "246810");
+      return waitFor(function () { return stayTile(f); }, "admin mode on");
+    });
+  }
+
+  test("guests: Locations (renamed), no admin-only hotel, contact or hotel times", function () {
+    return withFrame("/index.html?sheet=stayon", function (f) {
+      return homeReady(f).then(function () {
+        ok(texts(f, "#home-tiles .tile").indexOf("Locations") >= 0, "the tile says Locations: " + texts(f, "#home-tiles .tile"));
+        f.contentWindow.location.hash = "venues";
+        return waitFor(function () { return $(f, "#venues-body .card"); }, "Locations screen");
+      }).then(function () {
+        eq($(f, "#view-venues h2").textContent, "Locations");
+        var text = $(f, "#venues-body").textContent;
+        ok(/Hotel address/.test(text), "a hotel guests may see is listed");
+        ok(!/Hotel 2/.test(text), "the admin-only hotel is not");
+        ok(!/Check-in|manager/.test(text) && !$(f, "#venues-body .admin-note"), "no hotel times or admin note");
+        f.contentWindow.location.hash = "contacts";
+        return waitFor(function () { return $(f, "#contacts-body .card"); }, "Contacts screen");
+      }).then(function () {
+        eq(doc(f).querySelectorAll("#contacts-body .card").length, 2, "only the two guest contacts");
+        ok(!/Driver|Car keys/.test($(f, "#contacts-body").textContent), "no admin-only contact");
+        ok(!$(f, "#contacts-body .badge-admin"), "no admin badge");
+      });
+    });
+  }, { timeoutMs: 12000 });
+
+  test("admin Stay: HOTEL_DETAIL rows, tiles, shared room, nights, money and flags per hotel", function () {
+    return withFrame("/index.html?sheet=stayon", function (f) {
+      return intoAdmin(f).then(function () {
+        f.contentWindow.location.hash = "stay";
+        return waitFor(function () { return $(f, "#stay-summary .stats"); }, "summary");
+      }).then(function () {
+        // Hotel 1: allotted 3, 2 used, advance 10,000. Hotel 2: 1 of 1. Hotel 3: one row
+        // "Family" with num_rooms 2 (no room number, no dates): 2 of 2.
+        eq(texts(f, "#stay-summary .stat strong"), ["5", "6", "1", "₹31,500", "₹15,000", "₹16,500"],
+          "rooms, people, free, cost, paid (rooms + advance), due (less the advance)");
+        eq(texts(f, "#stay-summary .stat small"), ["Rooms", "People", "Free", "Cost", "Paid", "Due"]);
+        eq(doc(f).querySelectorAll("#stay-summary .stat .stat-more .icon").length, 6, "an arrow on every tile");
+        var summary = $(f, "#stay-summary").textContent;
+        ok(summary.includes(count(S().undatedRooms, 3)) && summary.includes(count(S().undatedGuests, 2)),
+          "missing dates noted (102 and Family's 2 rooms): " + summary);
+        ok(!summary.includes(count(S().unpriced, 0).split(":")[0]), "no 'without a price' line when every dated room has one");
+
+        var heads = texts(f, ".stay-hotel-head");
+        eq(heads.length, 3, "three hotels, in the HOTEL_DETAIL rows' order, the one without guests too");
+        ok(heads[0].includes(S().strict) && heads[0].includes("12:00"), "hotel 1: fixed times: " + heads[0]);
+        ok(heads[0].includes("Rooms 2 of 3 · 1 free"), "hotel 1 rooms: " + heads[0]);
+        ok(!/₹|Nights/.test(heads[0]), "no money or nights in the heading");
+        ok(heads[1].includes(S().flexible) && heads[1].includes(S().usualTimes), "hotel 2: flexible, usual times: " + heads[1]);
+        ok(heads[1].includes("Rooms 1 of 1 · 0 free"), "the second HOTEL_DETAIL row (allotted 5) is ignored: " + heads[1]);
+        ok(heads[1].includes(fill(S().duplicateHotel, { marker: "HOTEL_DETAIL" })), "and warned about");
+        ok(!heads[0].includes(fill(S().duplicateHotel, { marker: "HOTEL_DETAIL" })), "no warning for hotel 1");
+        ok(heads[2].includes("Rooms 2 of 2 · 0 free"), "hotel 3: one row taking 2 rooms: " + heads[2]);
+        ok(!/HOTEL_DETAIL|hotel_detail/i.test(texts(f, ".stay-row").join(" ")), "hotel rows are not guests");
+        ok(!$(f, '#stay-list a[href^="http"]'), "nothing looked up in Locations: no Map button");
+
+        var rooms = doc(f).querySelectorAll(".stay-room");
+        eq(rooms.length, 4, "101 is shared; Family's row is one card for its 2 rooms");
+        ok(rooms[3].textContent.includes(count(S().roomsCount, 2)), "Family: 2 rooms: " + rooms[3].textContent);
+        var r101 = rooms[0].textContent;
+        ok(r101.includes("5 nights · ₹22,500"), "101: 11 Dec 6 AM -> 14 Dec 1 PM, fixed times, hotel's price: " + r101);
+        ok(r101.includes(S().early) && r101.includes(S().late), "both flags");
+        ok(r101.includes("₹4,500 / night") && r101.includes("Paid ₹5,000 · Due ₹17,500"), "price per night, paid, due");
+        eq(rooms[0].querySelectorAll(".stay-row").length, 2, "both guests listed in 101");
+        ok(rooms[0].querySelector(".stay-people") && /2 people/.test(rooms[0].textContent), "people shown");
+        ok(rooms[0].querySelector(".badge-pickup"), "pickup badge");
+        eq(rooms[0].querySelector('a[href^="tel:"]').getAttribute("href"), "tel:+919876543210", "call link");
+        ok(rooms[1].textContent.includes(S().noDates), "102 has no dates");
+        ok(rooms[2].textContent.includes("3 nights · ₹9,000"), "201, flexible: 58 hours = 3 nights, own price: " + rooms[2].textContent);
+
+        // The search narrows the guests (and hotels), not the room's own nights.
+        $(f, "#stay-search").value = "guest 3";
+        $(f, "#stay-search").dispatchEvent(new Event("input"));
+        eq(doc(f).querySelectorAll(".stay-row").length, 1, "one guest");
+        eq(doc(f).querySelectorAll(".stay-hotel-head").length, 1, "only that guest's hotel");
+        ok($(f, ".stay-room").textContent.includes("5 nights"), "room 101 still 5 nights");
+        eq(texts(f, "#stay-summary .stat strong")[0], "5", "summary still for everyone");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("admin Stay: a tile opens its table per hotel, lit on its column; again closes it", function () {
+    return withFrame("/index.html?sheet=stayon", function (f) {
+      var tile = function (k) { return $(f, '#stay-summary [data-tile="' + k + '"]'); };
+      var rowCells = function (i) { return texts(f, "#stay-table tbody tr:nth-child(" + i + ") > *"); };
+      return intoAdmin(f).then(function () {
+        f.contentWindow.location.hash = "stay";
+        return waitFor(function () { return tile("free"); }, "tiles");
+      }).then(function () {
+        ok(!$(f, "#stay-table"), "closed at first");
+        eq(tile("free").getAttribute("aria-expanded"), "false");
+        tile("free").click();
+        eq(tile("free").getAttribute("aria-expanded"), "true");
+        ok(tile("free").classList.contains("is-open"), "the tile shows it is open");
+        eq($(f, "#stay-table table").dataset.table, "rooms");
+        eq(texts(f, "#stay-table thead th"), ["Hotel", S().table.used, "Free", "People"]);
+        eq(rowCells(1), ["Hotel (placeholder)", "2 / 3", "1", "4"], "101: 2 + 1 people, 102: 1");
+        eq(rowCells(2), ["Hotel 2 (placeholder)", "1 / 1", "0", "1"]);
+        eq(rowCells(3), ["Hotel 3 (placeholder)", "2 / 2", "0", "1"]);
+        eq(texts(f, "#stay-table .is-lit"), ["Free", "1", "0", "0"], "the Free column is lit");
+
+        tile("rooms").click();
+        eq($(f, "#stay-table table").dataset.table, "rooms", "Rooms opens the same table");
+        eq(texts(f, "#stay-table thead .is-lit"), [S().table.used], "lit on Used / Allotted");
+        ok(!tile("free").classList.contains("is-open"), "only one tile open");
+
+        tile("paid").click();
+        eq($(f, "#stay-table table").dataset.table, "money");
+        eq(texts(f, "#stay-table thead th"), ["Hotel", "Cost", "Paid", "Due"]);
+        eq(rowCells(1), ["Hotel (placeholder)", "₹22,500", "₹15,000" + fill(S().advance, { advance: "₹10,000" }), "₹7,500"]);
+        eq(rowCells(2), ["Hotel 2 (placeholder)", "₹9,000", "₹0", "₹9,000"]);
+        eq(texts(f, "#stay-table thead .is-lit"), ["Paid"]);
+
+        tile("paid").click();
+        ok(!$(f, "#stay-table"), "the same tile again closes it");
+        eq(tile("paid").getAttribute("aria-expanded"), "false");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("admin Stay: Arrivals and Departures by day and time", function () {
+    return withFrame("/index.html?sheet=stayon", function (f) {
+      return intoAdmin(f).then(function () {
+        f.contentWindow.location.hash = "stay";
+        return waitFor(function () { return $(f, '#stay-views [data-view="arrivals"]'); }, "view buttons");
+      }).then(function () {
+        eq($(f, '#stay-views [data-view="hotels"]').getAttribute("aria-pressed"), "true", "By hotel first");
+        $(f, '#stay-views [data-view="arrivals"]').click();
+        eq($(f, '#stay-views [data-view="arrivals"]').getAttribute("aria-pressed"), "true");
+        ok(!$(f, ".stay-room"), "no room cards");
+        var days = texts(f, ".stay-hotel-title");
+        eq(days.length, 2, "11 Dec, then no date: " + days);
+        ok(/11/.test(days[0]) && days[1] === S().noDate, "headings: " + days);
+        ok(/6:00/.test(texts(f, ".stay-clock")[0]) && /3:00/.test(texts(f, ".stay-clock")[2]), "times: " + texts(f, ".stay-clock"));
+        ok(/Hotel \(placeholder\) · Room 101/.test($(f, "#stay-list").textContent), "where they stay");
+        $(f, '#stay-views [data-view="departures"]').click();
+        var names = texts(f, ".stay-time-row .stay-name").map(function (n) { return n.replace(/\d+ people$/, ""); });
+        eq(names, ["Guest (placeholder)", "Guest 4 (placeholder)", "Guest 3 (placeholder)", "Guest 2 (placeholder)", "Family (placeholder)"],
+          "13 Dec 10 AM, 13 Dec 4 PM, 14 Dec, no date");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("admin Locations and Contacts: admin-only rows marked, with notes", function () {
+    return withFrame("/index.html?sheet=stayon", function (f) {
+      return intoAdmin(f).then(function () {
+        f.contentWindow.location.hash = "venues";
+        return waitFor(function () { return doc(f).querySelectorAll("#venues-body .card").length === 3; }, "3 locations");
+      }).then(function () {
+        var cards = doc(f).querySelectorAll("#venues-body .card");
+        ok(/Hotel manager/.test(cards[1].textContent), "admin note");
+        ok(!/Check-in/.test($(f, "#venues-body").textContent), "no hotel times on Locations");
+        ok(cards[2].classList.contains("is-admin") && cards[2].querySelector(".badge-admin"), "admin-only hotel marked");
+        ok(!cards[0].querySelector(".admin-note"), "a plain venue has no admin line");
+        f.contentWindow.location.hash = "contacts";
+        return waitFor(function () { return doc(f).querySelectorAll("#contacts-body .card").length === 3; }, "3 contacts");
+      }).then(function () {
+        var driver = doc(f).querySelectorAll("#contacts-body .card")[2];
+        ok(driver.classList.contains("is-admin") && driver.querySelector(".badge-admin"), "admin-only contact marked");
+        ok(/Car keys/.test(driver.querySelector(".admin-note").textContent), "its admin note");
+        ok(driver.querySelector('a[href="tel:+919876543212"]'), "call button works as usual");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
   test("admin key box: too many tries, and Cancel", function () {
     return withFrame("/index.html", function (f) {
       return homeReady(f).then(function () {

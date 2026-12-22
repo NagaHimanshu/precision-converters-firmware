@@ -1,19 +1,19 @@
 # Wedding site
 
 A lightweight phone-friendly site for wedding guests, shared by QR code.
-No app store, no login. Screens: Program, Stay (room search; admin mode only), Venues,
+No app store, no login. Screens: Program, Stay (rooms, times, nights and budget; admin mode only), Locations,
 Gallery (guests share, heart and save photos; optional Google sign-in), Contacts.
 
 ## Where things live
 
 | You want to change… | Edit |
 |---|---|
-| Program, rooms, venues, contacts, names, date | the **Google Sheet** — no redeploy ([docs/SHEET_SETUP.md](docs/SHEET_SETUP.md)) |
+| Program, rooms, locations, contacts, names, date | the **Google Sheet** — no redeploy ([docs/SHEET_SETUP.md](docs/SHEET_SETUP.md)) |
 | Show/hide a section, pause photo uploads | the Sheet's **Settings** tab (`show_…`, `gallery_uploads`) — no redeploy |
 | Text, colours, photo, links, features, the Apps Script address | **`public/site-config.js`** — then redeploy ([docs/CONFIG.md](docs/CONFIG.md)) |
 | Gallery backend (Drive folder, storage warning, sign-in) | **`apps-script/Config.gs`** in the Apps Script editor ([docs/GALLERY_SETUP.md](docs/GALLERY_SETUP.md)) |
 | Admin key, gallery code | Apps Script → Project Settings → **Script properties** (`ADMIN_KEY`, `GALLERY_KEY`) — works at once ([docs/GALLERY_SETUP.md](docs/GALLERY_SETUP.md#admin-key-and-gallery-code)) |
-| Private Program rows / notes, room details | Program columns `admin_only` / `admin_note`; the Accommodation tab — seen only in admin mode ([docs/SHEET_SETUP.md](docs/SHEET_SETUP.md#admin-mode)) |
+| Private rows / notes, room details and hotel times, private contacts | `admin_only` / `admin_…` columns (Program, Locations, Contacts); the Accommodation tab — seen only in admin mode ([docs/SHEET_SETUP.md](docs/SHEET_SETUP.md#admin-mode)) |
 | Going live / beta / QR code | [docs/DEPLOY.md](docs/DEPLOY.md) |
 
 ## Files
@@ -22,6 +22,7 @@ Gallery (guests share, heart and save photos; optional Google sign-in), Contacts
 public/              everything that gets published
   index.html         page skeleton (no content)
   app.js             logic: loads the sheet, draws screens, search, countdown
+  stay-math.js       Stay nights, shared rooms and budget (admin only; plain functions)
   privacy.html, privacy.js  privacy page (words in site-config.js, text.privacy)
   styles.css         layout; colours/fonts come from site-config.js
   site-config.js     settings (edit this)

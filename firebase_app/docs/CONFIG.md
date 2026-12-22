@@ -16,7 +16,7 @@ Text values can use placeholders, filled from the Sheet's Settings tab:
 | `tabs.*` | Tab names in the sheet. They must be the same names as `SITE_TABS` in the script's `Config.gs`, which lists the only tabs the site may read. |
 | `columns.*` | Header text for each column. Change the right-hand side if your sheet uses different headers. |
 | `settingKeys.*` | Names used in the Settings tab's `key` column. |
-| `showKeys.*` | Settings-tab keys that show/hide a section (`show_program`, `show_stay`, `show_venues`, `show_gallery`, `show_contacts`). `settingKeys.galleryUploads` (`gallery_uploads`) pauses guest uploads. |
+| `showKeys.*` | Settings-tab keys that show/hide a section (`show_program`, `show_stay`, `show_gallery`, `show_contacts`; the Locations screen, still called `venues` inside the code, uses `["show_locations", "show_venues"]` — a list means the first key filled in wins). `settingKeys.galleryUploads` (`gallery_uploads`) pauses guest uploads. |
 | `dateOrder` | `"DMY"` or `"MDY"` — how `11/12/2026` is read. `YYYY-MM-DD` is always unambiguous. |
 
 ## images
@@ -89,7 +89,7 @@ Pausing uploads without a redeploy: see `gallery_uploads` in
 ## features
 `true`/`false` switches: `countdown`, `nowNext`, `installHint`.
 
-Sections: `program`, `stay`, `venues`, `gallery`, `contacts`. These are only
+Sections: `program`, `stay`, `venues` (the Locations screen), `gallery`, `contacts`. These are only
 **defaults**, used when the Settings tab has no `show_…` row for that section.
 A `show_…` row in the sheet always wins, and needs no redeploy — see
 [SHEET_SETUP.md → Showing or hiding sections](SHEET_SETUP.md#showing-or-hiding-sections).
@@ -107,6 +107,20 @@ and `columns.program.adminNote` (`admin_note`).
 The admin's phone keeps its copy of the Sheet apart from the guest's copy (saved before
 admin mode began), so **Exit** shows the guest view at once, then refreshes it.
 
+## stay
+For the admin-only Stay screen's nights and budget (see
+[SHEET_SETUP.md → Times, nights and budget](SHEET_SETUP.md#times-nights-and-budget-optional-columns)).
+| Setting | Meaning |
+|---|---|
+| `hotelRowName` | `"HOTEL_DETAIL"`: an Accommodation row with this name (any capitals) holds a hotel's details (times, flexible_checkin, price, paid = advance, allotted), not a guest. |
+| `defaultCheckin` / `defaultCheckout` | A hotel's times when its HOTEL_DETAIL row's `checkin_time` / `checkout_time` are blank, or it has no such row (`"12 PM"` / `"11 AM"`). |
+| `currency` | Put in front of prices: `"₹"`. Amounts are written the `locale` way (`₹1,71,000`). |
+
+The new columns are in `columns.accommodation` (`arrivalDate` … `pickup`, `numRooms` = `num_rooms`, and the hotel's
+`checkin` = `checkin_time`, `checkout` = `checkout_time`, `flexible` = `flexible_checkin`, `allotted`; read on HOTEL_DETAIL rows only),
+`columns.locations` and `columns.contacts` (`adminOnly`, `adminNote`). Stay looks nothing up
+in other tabs: hotels are told apart by the Accommodation `hotel` text alone. The calculation itself is in `public/stay-math.js`.
+
 ## nowWindowHours
 How long an event can stay "Happening now" if the next event is far away.
 
@@ -123,9 +137,14 @@ Every word shown on the site. Notable ones:
 | `stay.searchHint` | Small line under the search box; `""` hides it |
 | `stay.noHotel` | Heading for guests with no hotel filled in |
 | `stay.resultsMany` | `"{count} matches"` |
+| `stay.views.*`, `stay.summaryTitle` | Admin Stay screen: the By hotel / Arrivals / Departures buttons and the Rooms & budget summary |
+| `stay.early` / `stay.late` | `"Early arrival: +1 night"` / `"Late departure: +1 night"` (fixed check-in times only) |
+| `stay.unpriced`, `undatedRooms`, `undatedGuests`, `wrongOrder`, `overAllotment` | Warning lines in the summary (`{count}`, `{hotel}`); `mixed`: a room's rows disagree on price / paid; `duplicateHotel`: two HOTEL_DETAIL rows for one hotel |
+| `stay.stats.*`, `table.*`, `overShort`, `advance`, `roomsCount`, `perRoomNight` | The six tiles and the per-hotel tables they open |
+| `stay.hotelTimes`, `roomsOf`, `roomsOver`, `roomsUsed`, `usualTimes`, `noDetailRow`, `perNight`, `roomMoney`, `nightsOne`, `nightsMany`, `people`, `at` | Hotel and room lines (`{checkin}`, `{checkout}`, `{used}`, `{allotted}`, `{free}`, `{over}`, `{marker}`, `{paid}`, `{due}`, `{price}`, `{count}`, `{hotel}`, `{room}`) |
 | `status.dataUpdating` | Shown when a tab or column is missing in the sheet |
 | `keyBox.*` | The eye button on the right of the admin key and gallery code boxes (both typed as dots): `show` ("Show") and `hide` ("Hide") are not shown, only read out by screen readers |
-| `admin.*` | Admin mode: the key box (`title`, `keyLabel`, `open`, `cancel`, `checking`, `wrong`, `locked`, `failed`), the home-screen line (`bar`, `exit`), the Program's `badge` ("Admin only") and `noteLabel` (in front of `admin_note`), and `ended` (shown when the key was changed and admin mode ended by itself) |
+| `admin.*` | Admin mode: the key box (`title`, `keyLabel`, `open`, `cancel`, `checking`, `wrong`, `locked`, `failed`), the home-screen line (`bar`, `exit`), the `badge` ("Admin only") and `noteLabel` (in front of `admin_note`) used in Program, Locations and Contacts, and `ended` (shown when the key was changed and admin mode ended by itself) |
 
 ### text.gallery (Gallery wording)
 Placeholders in `{braces}` are filled in by the site; keep them.

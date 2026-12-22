@@ -38,6 +38,8 @@
     <section id="view-stay" class="view inner" data-route="stay" hidden>
       <div class="inner-header"></div>
       <div class="inner-body">
+        <div id="stay-summary"></div>
+        <div class="segmented" id="stay-views" hidden></div>
         <div class="search">
           <label for="stay-search" id="stay-search-label"></label>
           <input id="stay-search" type="search" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">
@@ -67,6 +69,7 @@
   <div class="status-bar" id="status" role="status" hidden></div>
   <div class="install-hint" id="install-hint" hidden></div>
 
+  <script src="stay-math.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -422,18 +422,32 @@ a { color: inherit; }
 
 .stay-group + .stay-group { margin-top: 26px; }
 
-.stay-hotel-title {
-  margin: 0;
+.stay-hotel-head {
   padding: 0 4px 6px;
   border-bottom: 1.5px solid var(--gold);
+}
+
+.stay-hotel-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+  margin: 0;
   font-size: 1.15rem;
   line-height: 1.3;
   color: var(--gold-text);
 }
 
+.stay-hotel-meta {
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
 .stay-row {
   display: grid;
-  grid-template-columns: 2.2rem 1fr auto;
+  grid-template-columns: 2.2rem 1fr;
   align-items: center;
   gap: 10px;
   padding: 14px 4px;
@@ -475,6 +489,176 @@ a { color: inherit; }
 }
 
 .room strong { font-size: 1.25rem; }
+
+/* Admin-only parts of Stay: summary, view switch, rooms, times */
+
+.stay-summary { margin-bottom: 14px; }
+.card.stay-summary h3 { margin-bottom: 10px; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stat {
+  position: relative;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--background);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.stat small { display: block; font-size: 0.75rem; color: var(--ink-soft); }
+.stat strong { font-size: 1.05rem; }
+.stat.is-open { border-color: var(--gold); background: var(--surface); }
+
+/* The small arrow in the corner: "tap for the table per hotel"; it turns up while open. */
+.stat-more {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  color: var(--gold-text);
+}
+
+.stat-more .icon { width: 14px; height: 14px; transition: transform 0.15s; }
+.stat.is-open .stat-more .icon { transform: rotate(180deg); }
+
+.stay-table-wrap { margin-top: 10px; overflow-x: auto; }
+
+.stay-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.stay-table th,
+.stay-table td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--blush);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.stay-table th[scope="row"],
+.stay-table thead th:first-child {
+  min-width: 5.5rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.stay-table thead th { color: var(--ink-soft); font-size: 0.78rem; font-weight: 700; }
+.stay-table tbody th { font-weight: 700; }
+.stay-table .is-lit { background: var(--blush); font-weight: 700; color: var(--ink); }
+.stay-table td small { display: block; color: var(--ink-soft); font-size: 0.75rem; font-weight: 400; white-space: normal; }
+
+.card p.stay-flag,
+.stay-flag {
+  margin: 6px 0 0;
+  color: var(--joiner);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.segmented {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--blush);
+}
+
+.segmented[hidden] { display: none; }
+
+.seg {
+  flex: 1;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg.is-on { background: var(--surface); color: var(--gold-text); font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+
+.stay-rooms { list-style: none; margin: 0; padding: 0; }
+
+.stay-room {
+  margin-top: 12px;
+  padding: 12px 12px 2px;
+  border: 1px solid var(--blush);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.stay-room-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--blush);
+}
+
+.stay-room-info p { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
+.stay-room-info p.stay-room-nights { color: var(--ink); font-size: 1.05rem; font-weight: 700; }
+
+.stay-room .stay-row { padding: 10px 0; align-items: start; }
+.stay-room .stay-num { padding-top: 2px; }
+.stay-room .stay-row:last-child { border-bottom: 0; }
+
+.stay-time-row { grid-template-columns: 4.6rem 1fr; align-items: start; }
+
+.stay-clock {
+  font-weight: 700;
+  color: var(--gold-text);
+  font-size: 0.95rem;
+  padding-top: 2px;
+}
+
+.stay-people {
+  margin-left: 8px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.stay-times {
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.stay-times small { font-weight: 700; color: var(--ink); font-size: 0.8rem; }
+
+.stay-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.stay-extras .badge { margin-left: 0; }
+.stay-extras .map-link { min-height: 32px; }
+.badge-pickup { background: var(--rose); color: var(--ink); }
 
 .no-match { text-align: center; margin-top: 28px; }
 .no-match p { color: var(--ink-soft); margin: 0 0 14px; }
@@ -843,6 +1027,16 @@ span.copy-chip { padding-right: 10px; cursor: auto; }
 .admin-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 .badge-admin { border: 1.5px dashed var(--ink-soft); color: var(--ink-soft); }
+.card.is-admin h3 { color: var(--ink-soft); }
+
+.card p.admin-note {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--blush);
+  color: var(--ink);
+  font-size: 0.95rem;
+}
 .event.is-admin .event-name { color: var(--ink-soft); }
 
 .event-admin-note {

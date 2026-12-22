@@ -68,7 +68,7 @@ order, so you see each step work before the next):
    email as Editors. In the editor run **checkSheetAccess**: every tab should show its rows.
    If not, set General access back to "Anyone with the link" and fix the cause first.
 3. Deploy the new site to the beta address (step 8). Open it: the home screen, Program,
-   Stay, Venues and Contacts should show your data. Edit a cell from the Sheets app on
+   Stay, Locations and Contacts should show your data. Edit a cell from the Sheets app on
    your phone: it shows on the site within about 40 seconds (a phone that opens the site
    afresh sees it within about 10).
 4. Deploy to the live address (`firebase deploy --only hosting`). Until a phone loads the
@@ -115,7 +115,7 @@ them).
 Everything else is tested on the development PC; these can only be checked on real
 phones with the real Google backend.
 
-- [ ] Home, Program, Stay, Venues and Contacts work as before
+- [ ] Home, Program, Stay, Locations and Contacts work as before
 - [ ] Gallery opens and shows "No photos yet" (or the photos so far)
 - [ ] **Add photos** → pick 5–10 photos → "Ready to share" → type a name → **Upload**:
       the rings fill, the photos appear in the grid, and in the Drive photos folder
@@ -181,7 +181,7 @@ Gallery there once to check it loads.
 - [ ] Opens on Android (Chrome) and iPhone (Safari)
 - [ ] Names and date show; tiles open each screen; back button works
 - [ ] Stay: search finds a name with part of the name
-- [ ] Venues: Navigate opens Google Maps
+- [ ] Locations: Navigate opens Google Maps
 - [ ] Contacts: Call and WhatsApp open correctly
 - [ ] Edit a cell in the sheet → reopen the site → the change shows
 - [ ] Add to Home Screen works (Android: "Add" button in the tip; iPhone: Share → Add to Home Screen). The tip shows only on the home screen, and × hides it for good (also after reopening).
@@ -224,11 +224,38 @@ This update changes both the Apps Script and the site. Do it in this order:
    properties (6 digits; guests get a number keypad, dots with an eye button, then **Open**). If it is already set to letters, change it to 6 digits before deploying. The live site before this update can't ask for a code, so setting it
    earlier would break its Gallery. Then open the Gallery: it asks for the code once.
 
+## Rolling out Stay times & budget, admin contacts and Locations (22 Dec 2026 update)
+
+**Website only** — no Apps Script change, no new version, no Script property. Do the
+admin-mode update above first if it isn't live yet.
+
+1. **Sheet** (any time; guests never see the new private columns):
+   - Accommodation: add the columns you want of `arrival_date`, `arrival_time`,
+     `departure_date`, `departure_time`, `price`, `paid`, `people`, `phone`, `travel`,
+     `pickup`, `num_rooms`, `checkin_time`, `checkout_time`, `flexible_checkin`, `allotted`. Then add one
+     row per hotel at the top with name `HOTEL_DETAIL`: hotel, price (per night), paid
+     (advance), allotted, times, flexible_checkin (`true` = flexible; plain text, no tick box)
+     ([SHEET_SETUP.md → Times, nights and budget](SHEET_SETUP.md#times-nights-and-budget-optional-columns)).
+   - Locations: add the hotels guests should find (any names; not linked to
+     Accommodation), plus `admin_only` / `admin_note` if wanted.
+   - Contacts: add `admin_only` and `admin_note`, then your private contacts with `yes`.
+   - Settings: you may rename `show_venues` to `show_locations` (the old one still works).
+2. **Site:** beta (step 8), then live (step 9). On the beta check:
+   - [ ] Guest view: the tile and title say **Locations**; hotels show there with Navigate;
+         no check-in times, no `admin_only` hotels or contacts, no admin notes
+   - [ ] Admin mode → Stay: **Rooms & budget** tiles (Rooms, People, Free, Cost, Paid, Due);
+         tapping one opens its table per hotel, tapping again closes it; each hotel shows its
+         times, "Flexible check-in" or "Fixed check-in times" and "Rooms … of … · … free"; a shared
+         room is counted once; early/late lines appear for a fixed-times hotel
+   - [ ] **Arrivals** / **Departures** list guests by day and time
+   - [ ] Admin mode → Contacts: private contacts marked "Admin only" with their notes
+   - [ ] Check one room's nights and cost by hand
+
 ## Updating later
 
 | Change | What to do |
 |---|---|
-| Program, rooms, venues, contacts, names, date | Edit the Google Sheet. Done. |
+| Program, rooms, locations, contacts, names, date | Edit the Google Sheet. Done. |
 | Couple photo | Put the photo in `public/assets/` (portrait, about 900 px wide, under 300 KB), set `images.hero` in `site-config.js`, run `firebase deploy --only hosting` |
 | Labels, colours, gallery settings, features | Edit `site-config.js`, run `firebase deploy --only hosting` (for bigger changes, the beta first: step 8) |
 | Admin key / gallery code | Apps Script → Project Settings → Script properties → `ADMIN_KEY` / `GALLERY_KEY` → Save. Works at once ([GALLERY_SETUP.md](GALLERY_SETUP.md#admin-key-and-gallery-code)) |
