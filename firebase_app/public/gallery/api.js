@@ -8,12 +8,21 @@
 
   // Codes the backend may answer with (see the backend contract).
   const CODES = ["busy", "unavailable", "full", "paused", "invalid", "forbidden",
-    "too_large", "rate_limited", "signin_failed"];
+    "too_large", "rate_limited", "signin_failed", "key", "tries"];
+  // The gallery code was refused (none / wrong, or too many wrong ones from this phone).
+  const CODE_REFUSED = ["key", "tries"];
   // Failures worth another try; "offline" is added by the client itself.
   const RETRYABLE = ["busy", "unavailable", "offline"];
 
+  // options.getKey(): the gallery code typed on this phone ("" = none), sent with every call.
+  // options.onKeyRefused(code): told when the backend refuses it ("key" or "tries").
   function create(options) {
     const fetchImpl = options.fetchImpl || ((...a) => self.fetch(...a));
+
+    function keyPart() {
+      const key = options.getKey ? options.getKey() : "";
+      return key ? { key } : {};
+    }
 
     function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -36,7 +45,7 @@
           res = await fetchImpl(options.endpoint, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify(Object.assign({ action }, payload)),
+            body: JSON.stringify(Object.assign({ action }, payload, keyPart())),
             signal: controller.signal,
           });
         } catch (e) {
@@ -49,7 +58,12 @@
           throw new GalleryError("unavailable", "not JSON");
         }
         if (!body || typeof body.ok !== "boolean") throw new GalleryError("unavailable", "bad body");
-        if (!body.ok) throw new GalleryError(CODES.includes(body.code) ? body.code : "unavailable", "backend");
+        if (!body.ok) {
+          if (CODE_REFUSED.includes(body.code) && options.onKeyRefused) {
+            try { options.onKeyRefused(body.code); } catch (e) { console.warn("onKeyRefused failed:", e); }
+          }
+          throw new GalleryError(CODES.includes(body.code) ? body.code : "unavailable", "backend");
+        }
         return body;
       })();
       work.catch(() => {});   // a late failure after the timeout is not an error

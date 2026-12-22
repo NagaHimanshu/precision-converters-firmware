@@ -15,6 +15,8 @@ const JPEG_MAGIC = [0xFF, 0xD8, 0xFF];
 const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
 // Settings values that switch something off (the same words as NO in public/app.js).
 const OFF_PATTERN = /^(n|no|false|0|off|hide)$/i;
+// Cell values that switch something on (the same words as YES in public/app.js).
+const ON_PATTERN = /^(y|yes|true|1|on|show)$/i;
 // Actions that come without a phone code: they only read the wedding Sheet.
 const DEVICE_FREE_ACTIONS = ["sheet"];
 // Minutes Apps Script allows for an every-N-minutes trigger, and the one used otherwise.
@@ -90,6 +92,62 @@ function siteTabsWanted(requested, allowed) {
 // reads them just like the CSV it used to get.
 function siteRows(values) {
   return (values || []).map((row) => row.map((x) => (x === null || x === undefined ? "" : String(x))));
+}
+
+/* ---------- admin-only parts of the wedding Sheet ---------- */
+
+// A column header as the site reads it (public/app.js norm()): lower case, anything that
+// isn't a letter or digit becomes one space. "Admin_Note" and "admin note" are the same.
+function headerKey(s) {
+  return String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+// What a guest (isAdmin false) may see of one tab's rows (header row first):
+// - a tab on rules.adminTabs: nothing at all ([] - an empty answer, so a copy a phone saved
+//   earlier is replaced, not kept);
+// - otherwise every row except those with an on-word (yes) in the rules.rowColumn column,
+//   and without the columns whose header starts with rules.columnPrefix (that column too).
+// The admin sees everything. The rows given are never changed.
+function siteRowsFor(name, rows, isAdmin, rules) {
+  if (isAdmin) return rows;
+  if ((rules.adminTabs || []).indexOf(name) >= 0) return [];
+  if (!rows || !rows.length) return rows;
+  const prefix = headerKey(rules.columnPrefix);
+  const rowKey = headerKey(rules.rowColumn);
+  const header = rows[0].map(headerKey);
+  const keep = [];
+  let rowIndex = -1;
+  header.forEach((h, i) => {
+    if (rowKey && h === rowKey) rowIndex = i;
+    const adminColumn = (rowKey && h === rowKey) || (prefix && (h === prefix || h.indexOf(prefix + " ") === 0));
+    if (!adminColumn) keep.push(i);
+  });
+  return rows
+    .filter((r, i) => i === 0 || rowIndex < 0 || !ON_PATTERN.test(String(r[rowIndex] || "").trim()))
+    .map((r) => keep.map((i) => (r[i] === undefined ? "" : r[i])));
+}
+
+/* ---------- keys ---------- */
+
+// A key as compared: no spaces around it, capital letters don't matter.
+function keyText(s) {
+  return String(s == null ? "" : s).trim().toLowerCase();
+}
+
+// Is the typed gallery code one of the codes kept in Script Properties (comma-separated)?
+// No codes kept = no code needed (true).
+function galleryCodeOk(given, stored) {
+  const codes = String(stored || "").split(",").map(keyText).filter(Boolean);
+  if (!codes.length) return true;
+  const code = keyText(given);
+  return code !== "" && codes.indexOf(code) >= 0;
+}
+
+// Is the admin key exactly the one kept in Script Properties (spaces around it ignored)?
+// No key kept = admin mode is off (false).
+function adminKeyOk(given, stored) {
+  const key = String(stored || "").trim();
+  return key !== "" && typeof given === "string" && given.trim() === key;
 }
 
 // A name as typed by a guest, made safe to keep: control characters out, runs of

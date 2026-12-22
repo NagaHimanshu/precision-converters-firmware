@@ -1,7 +1,7 @@
 # Wedding site
 
 A lightweight phone-friendly site for wedding guests, shared by QR code.
-No app store, no login. Screens: Program, Stay (room search), Venues,
+No app store, no login. Screens: Program, Stay (room search; admin mode only), Venues,
 Gallery (guests share, heart and save photos; optional Google sign-in), Contacts.
 
 ## Where things live
@@ -12,6 +12,8 @@ Gallery (guests share, heart and save photos; optional Google sign-in), Contacts
 | Show/hide a section, pause photo uploads | the Sheet's **Settings** tab (`show_…`, `gallery_uploads`) — no redeploy |
 | Text, colours, photo, links, features, the Apps Script address | **`public/site-config.js`** — then redeploy ([docs/CONFIG.md](docs/CONFIG.md)) |
 | Gallery backend (Drive folder, storage warning, sign-in) | **`apps-script/Config.gs`** in the Apps Script editor ([docs/GALLERY_SETUP.md](docs/GALLERY_SETUP.md)) |
+| Admin key, gallery code | Apps Script → Project Settings → **Script properties** (`ADMIN_KEY`, `GALLERY_KEY`) — works at once ([docs/GALLERY_SETUP.md](docs/GALLERY_SETUP.md#admin-key-and-gallery-code)) |
+| Private Program rows / notes, room details | Program columns `admin_only` / `admin_note`; the Accommodation tab — seen only in admin mode ([docs/SHEET_SETUP.md](docs/SHEET_SETUP.md#admin-mode)) |
 | Going live / beta / QR code | [docs/DEPLOY.md](docs/DEPLOY.md) |
 
 ## Files

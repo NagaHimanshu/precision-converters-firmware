@@ -25,6 +25,8 @@
       uploadTimeoutMs: G.uploadTimeoutMs,
       retries: G.retries,
       retryBackoffMs: G.retryBackoffMs,
+      getKey: ctx.galleryCode,
+      onKeyRefused: ctx.onCodeRefused,
     });
     const identity = W.identity.create({ storageGet: ctx.storageGet, storageSet: ctx.storageSet,
       api, getStore: () => store });

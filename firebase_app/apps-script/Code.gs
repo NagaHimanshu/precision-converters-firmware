@@ -21,6 +21,10 @@ const PROP_SECRET = "HASH_SECRET";       // the salt for hash(); never logged, n
 const PROP_FOLDER = "FOLDER_ID";         // photos folder made by setup()
 const PROP_DATA_SHEET = "DATA_SHEET_ID"; // private data spreadsheet made by setup()
 const PROP_LAST_WARN = "lastWarnDate";   // day the "storage nearly full" email was last sent
+// Script Properties the owner types in by hand (Project Settings > Script properties). They
+// are read on every request, so a change works at once (no new version needed).
+const PROP_ADMIN_KEY = "ADMIN_KEY";      // admin mode's key; blank = admin mode off
+const PROP_GALLERY_KEY = "GALLERY_KEY";  // the gallery code(s), comma-separated; blank = no code
 // Cache keys.
 const ROWS_KEY = "rows:";                // + tab: "rows:{tab}:n" (head), "rows:{tab}:{i}" (parts)
 const GEN_KEY = "gen:";                  // + tab: changes on every write to that tab (see readRows)
@@ -28,6 +32,9 @@ const WARM_TABS = ["Photos", "Hearts", "Devices"];   // the lists every request 
 const SITE_KEY = "site:";                // + tab: the wedding Sheet tab as remembered rows (see readSiteTab)
 const SITE_GEN = "site";                 // their one fixed "generation": they simply expire (SITE_CACHE_SECONDS)
 const UPLOADS_OPEN_KEY = "settings:uploadsOpen";
+const ADMIN_TRIES_KEY = "tries:admin";   // wrong admin keys this hour (all phones together)
+const CODE_TRIES_KEY = "tries:code:";    // + device hash: wrong gallery codes this hour
+const TRIES_SECONDS = 3600;              // how long wrong tries are counted
 const STORAGE_KEY = "storage:numbers";   // JSON { used, limit } in bytes
 // What Drive's "storage full" error is remembered as: 100% used.
 const DRIVE_FULL = { used: 1, limit: 1 };
@@ -87,7 +94,37 @@ function route(body) {
     console.error("Gallery is not set up (" + missing + " missing): run setup() once in the Apps Script editor.");
     return fail("unavailable");
   }
-  return handler(req, viewerOf(hash(req.device)));
+  const deviceHash = hash(req.device);
+  const refused = galleryCodeRefusal(req.key, deviceHash);
+  if (refused) return fail(refused);
+  return handler(req, viewerOf(deviceHash));
+}
+
+// "" when the gallery may be used: no code is set (GALLERY_KEY blank) or the request's
+// code is one of them. Otherwise "key" (no code, or a wrong one), or "tries" when this
+// phone typed too many wrong codes this hour. A request with no code at all (a phone
+// that hasn't been given the code yet) is not counted as a wrong try.
+function galleryCodeRefusal(given, deviceHash) {
+  const stored = prop(PROP_GALLERY_KEY);
+  if (!stored.trim()) return "";
+  const triesKey = CODE_TRIES_KEY + deviceHash;
+  const tries = Number(cacheGet(triesKey)) || 0;
+  if (tries >= CONFIG.GALLERY_TRIES_PER_HOUR) return "tries";
+  if (galleryCodeOk(given, stored)) return "";
+  if (keyText(given)) cachePut(triesKey, String(tries + 1), TRIES_SECONDS);
+  return "key";
+}
+
+// The admin key sent with a Sheet request: "" (none sent: a guest), "yes" (right key),
+// "admin" (wrong key, or admin mode is off) or "admin_locked" (too many wrong keys this
+// hour, from any phone: even the right key waits for the hour to end).
+function adminCheck(given) {
+  if (given === undefined || given === null || given === "") return "";
+  const tries = Number(cacheGet(ADMIN_TRIES_KEY)) || 0;
+  if (tries >= CONFIG.ADMIN_TRIES_PER_HOUR) return "admin_locked";
+  if (adminKeyOk(given, prop(PROP_ADMIN_KEY))) return "yes";
+  cachePut(ADMIN_TRIES_KEY, String(tries + 1), TRIES_SECONDS);
+  return "admin";
 }
 
 function handlerFor(action) {
@@ -104,19 +141,36 @@ function handlerFor(action) {
 
 /* ---------- handlers ---------- */
 
-// { tabs? } -> { ok, tabs: { name: rows } }: the wedding Sheet's tabs (only those on
-// CONFIG.SITE_TABS) as rows of text, header row first. A tab that can't be read is null,
-// so the site keeps its saved copy of that one. Nothing is written, nothing is private to a phone.
+// { tabs?, admin? } -> { ok, tabs: { name: rows }, admin? }: the wedding Sheet's tabs (only
+// those on CONFIG.SITE_TABS) as rows of text, header row first. A tab that can't be read is
+// null, so the site keeps its saved copy of that one. Guests get no admin-only tabs (an
+// empty [] instead), rows or columns (siteRowsFor); a request with the right admin key
+// gets everything and admin: true. A wrong admin key is refused as a whole ("admin" /
+// "admin_locked"), so the admin's phone keeps what it has. Nothing is written.
 function handleSheet(req) {
   const wanted = siteTabsWanted(req.tabs, CONFIG.SITE_TABS);
   if (!wanted) return fail("invalid");
+  const admin = adminCheck(req.admin);
+  if (admin === "admin" || admin === "admin_locked") return fail(admin);
+  const isAdmin = admin === "yes";
+  const rules = {
+    adminTabs: CONFIG.ADMIN_TABS || [],
+    rowColumn: CONFIG.ADMIN_ROW_COLUMN || "",
+    columnPrefix: CONFIG.ADMIN_COLUMN_PREFIX || "",
+  };
   const tabs = {};
   let any = false;
   wanted.forEach((name) => {
-    tabs[name] = readSiteTab(name);
-    if (tabs[name]) any = true;
+    // A guest's admin-only tab isn't even read.
+    const hidden = !isAdmin && rules.adminTabs.indexOf(name) >= 0;
+    const rows = hidden ? [] : readSiteTab(name);
+    tabs[name] = rows ? siteRowsFor(name, rows, isAdmin, rules) : null;
+    if (rows && !hidden) any = true;
   });
-  return any ? { ok: true, tabs: tabs } : fail("unavailable");
+  if (!any) return fail("unavailable");
+  const out = { ok: true, tabs: tabs };
+  if (isAdmin) out.admin = true;
+  return out;
 }
 
 // One tab of the wedding Sheet as rows of text, from the cache when it has them; null if

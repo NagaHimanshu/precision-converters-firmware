@@ -131,7 +131,7 @@ phones with the real Google backend.
       minute; tapping again takes it back
 - [ ] Open a photo: swipe left/right and the arrow buttons move between photos;
       the phone's Back closes the photo and stays in the Gallery
-- [ ] Open a photo → **⬇ Save** (top, next to ×): three bars, then "Saved to Downloads".
+- [ ] Open a photo → **Save** (download icon, top, next to ×): three bars, then "Saved to Downloads".
       **Android (Chrome):** the photo is in the Downloads folder / Files app, sharp (not a
       small copy), named `Rishika-Vamsi-wedding-….jpg`. **iPhone (Safari):** Safari may ask
       "Download?" first; the photo is in **Files → Downloads** (not in the Photos app).
@@ -196,6 +196,34 @@ Use the `.web.app` address. Either:
 Print it at least 2.5 cm wide and test-scan the printed copy with both an
 Android and an iPhone camera.
 
+## Rolling out admin mode and the gallery code (December 2026 update)
+
+This update changes both the Apps Script and the site. Do it in this order:
+
+1. **Apps Script:** paste the new `Code.gs` and `Logic.gs`, and add the new lines of
+   `Config.gs` (`ADMIN_TABS` … `GALLERY_TRIES_PER_HOUR`, after `SITE_CACHE_SECONDS`) into
+   your `Config.gs`. Publish a **New version**
+   ([GALLERY_SETUP.md](GALLERY_SETUP.md#after-changing-any-gs-file-publish-a-new-version)).
+   From now on guests' phones no longer receive the Accommodation tab, and copies saved
+   on phones earlier are replaced the next time they open the site.
+2. **Admin key:** Project Settings → Script properties → add `ADMIN_KEY` (6 digits, not a
+   date or an easy one like 123456) → Save. If it is already set to letters, change it to 6
+   digits **before** deploying the site: the new key box has a number keypad only ([GALLERY_SETUP.md → Admin key and gallery code](GALLERY_SETUP.md#admin-key-and-gallery-code)).
+3. **Sheet:** in the Program tab, add the columns `admin_only` and `admin_note` (row 1),
+   and mark the private rows `yes` ([SHEET_SETUP.md → Program](SHEET_SETUP.md#program)).
+4. **Site:** beta (step 8), then live (step 9). On the beta check:
+   - [ ] Without admin mode: no Stay tile (even with `show_stay` = `yes`), no
+         `admin_only` rows, no admin notes in Program
+   - [ ] 5 quick taps on the countdown → key box with a number keypad, dots and an eye button;
+         nothing happens until **Open**; a wrong key says "Wrong key."; the right key → "🔒 Admin mode · Exit"
+         on Home, Stay tile, admin rows and notes in Program
+   - [ ] **Exit** → all of that is gone again, and Home shows the names and countdown at
+         once (no "weds" / "null" screen)
+   - [ ] The viewer's **Save** button shows a download icon
+5. **Gallery code (only once the new site is live):** add `GALLERY_KEY` in Script
+   properties (6 digits; guests get a number keypad, dots with an eye button, then **Open**). If it is already set to letters, change it to 6 digits before deploying. The live site before this update can't ask for a code, so setting it
+   earlier would break its Gallery. Then open the Gallery: it asks for the code once.
+
 ## Updating later
 
 | Change | What to do |
@@ -203,6 +231,8 @@ Android and an iPhone camera.
 | Program, rooms, venues, contacts, names, date | Edit the Google Sheet. Done. |
 | Couple photo | Put the photo in `public/assets/` (portrait, about 900 px wide, under 300 KB), set `images.hero` in `site-config.js`, run `firebase deploy --only hosting` |
 | Labels, colours, gallery settings, features | Edit `site-config.js`, run `firebase deploy --only hosting` (for bigger changes, the beta first: step 8) |
+| Admin key / gallery code | Apps Script → Project Settings → Script properties → `ADMIN_KEY` / `GALLERY_KEY` → Save. Works at once ([GALLERY_SETUP.md](GALLERY_SETUP.md#admin-key-and-gallery-code)) |
+| Private Program rows / notes | Sheet → Program → `admin_only` = `yes` / `admin_note`. Done. |
 | Pause / reopen adding photos | Sheet → Settings → `gallery_uploads` = `no` / `yes`. Done (about 1–5 minutes). |
 | Hide / show the Gallery | Sheet → Settings → `show_gallery` = `no` / `yes`. Done. |
 | Remove a guest's photo | Drive photos folder → right-click → **Move to trash**. Gone within `SYNC_MINUTES` ([GALLERY_SETUP.md → Deleting photos](GALLERY_SETUP.md#deleting-photos)) |

@@ -49,7 +49,7 @@ Setting it up (Drive, Apps Script, Google sign-in): [GALLERY_SETUP.md](GALLERY_S
 | `thumbSizePx` / `fullSizePx` | Picture width for the grid / for full screen. |
 | `thumbRetries` | A grid picture that didn't load (e.g. a photo shared a moment ago, or Google busy) is asked for again on each refresh, at most this many times; then it stays a soft grey square. A photo shared from this phone shows its own small copy meanwhile. |
 | `thumbUrl` / `fullUrl` | Picture address patterns; `{id}` and `{size}` are filled in. |
-| `downloadUrl` | Where **⬇ Save** in the full-screen viewer fetches the photo from (`{id}`, `{size}` filled in). It must let other websites read the picture: Drive's `thumbnail` address (used above) doesn't, `https://lh3.googleusercontent.com/d/{id}=w{size}` does. |
+| `downloadUrl` | Where **Save** in the full-screen viewer fetches the photo from (`{id}`, `{size}` filled in). It must let other websites read the picture: Drive's `thumbnail` address (used above) doesn't, `https://lh3.googleusercontent.com/d/{id}=w{size}` does. |
 | `downloadSizePx` | Width of the saved photo. Uploads are at most `maxLongEdgePx` anyway, so `2500` = the copy that was shared. |
 | `downloadName` | Saved file name: `{id}` = the photo's Drive id, `{ext}` = `jpg` (or `png`, `webp`, … if Google sends that). |
 | `downloadTimeoutMs` | Give up saving one photo after this long; the guest sees `text.gallery.saveFailed`. |
@@ -65,6 +65,7 @@ Setting it up (Drive, Apps Script, Google sign-in): [GALLERY_SETUP.md](GALLERY_S
 | `progressEstimateMs` | Rough time to send one photo; the ring fills on this time scale (real sending progress can't be measured). |
 | `earlyListDelayMs` | The site asks for the Gallery's first photos quietly in the background this long (ms) after it has finished opening, so they are often there before the Gallery is tapped. Only when the Gallery is shown on Home; one request, nothing on screen changes, a failure is ignored (the Gallery then asks itself). `0` = don't ask early. |
 | `earlyListMaxAgeMs` | An early answer older than this (ms) is not used; the Gallery asks again instead. |
+| `codeDigits` | The gallery code (`GALLERY_KEY`) is this many digits (`6`): the box shows the number keypad and keeps only digits; it is typed as dots with an eye button on the right to show it, and sent when **Open** is tapped. `0` = any text. Once a phone has been asked for the code, it is asked straight away the next time the Gallery is opened (the quiet early request from Home also finds this out, and forgets it if `GALLERY_KEY` is removed). |
 | `privacyUrl` | The privacy page (`privacy.html`), linked from the sign-in card on Photos by me and from the Ready-to-share panel (under Google's button). Its words: [`text.privacy`](#textprivacy-privacy-page). |
 | `privacyContactsUrl` | Where the privacy page's "Contact the family" buttons go (`./#contacts` = the Contacts screen). |
 
@@ -93,6 +94,18 @@ A `show_…` row in the sheet always wins, and needs no redeploy — see
 [SHEET_SETUP.md → Showing or hiding sections](SHEET_SETUP.md#showing-or-hiding-sections).
 Currently `stay` and `gallery` default to hidden.
 
+## admin
+Admin mode: tap the countdown on the home screen `taps` times (5) within `tapWindowMs`
+(3000), then type the admin key (`ADMIN_KEY` in the Apps Script's Script properties, never
+in this file). `keyDigits` (`6`): the key is that many digits — number keypad, typed as dots
+with an eye button on the right to show it, sent when **Open** is tapped; `0` = any text. `sections` (`["stay"]`) are the sections only the admin sees, whatever the
+Settings tab says. Which rows, columns and tabs only the admin receives is decided by the
+Apps Script (`ADMIN_TABS`, `ADMIN_ROW_COLUMN`, `ADMIN_COLUMN_PREFIX` below), so guests'
+phones never get them. The Program columns are `columns.program.adminOnly` (`admin_only`)
+and `columns.program.adminNote` (`admin_note`).
+The admin's phone keeps its copy of the Sheet apart from the guest's copy (saved before
+admin mode began), so **Exit** shows the guest view at once, then refreshes it.
+
 ## nowWindowHours
 How long an event can stay "Happening now" if the next event is far away.
 
@@ -110,6 +123,8 @@ Every word shown on the site. Notable ones:
 | `stay.noHotel` | Heading for guests with no hotel filled in |
 | `stay.resultsMany` | `"{count} matches"` |
 | `status.dataUpdating` | Shown when a tab or column is missing in the sheet |
+| `keyBox.*` | The eye button on the right of the admin key and gallery code boxes (both typed as dots): `show` ("Show") and `hide` ("Hide") are not shown, only read out by screen readers |
+| `admin.*` | Admin mode: the key box (`title`, `keyLabel`, `open`, `cancel`, `checking`, `wrong`, `locked`, `failed`), the home-screen line (`bar`, `exit`), the Program's `badge` ("Admin only") and `noteLabel` (in front of `admin_note`), and `ended` (shown when the key was changed and admin mode ended by itself) |
 
 ### text.gallery (Gallery wording)
 Placeholders in `{braces}` are filled in by the site; keep them.
@@ -156,7 +171,7 @@ Placeholders in `{braces}` are filled in by the site; keep them.
 | `heartLabel` | Spoken label of the heart button |
 | `close` / `prev` / `next` | Spoken labels of the viewer's ×, ‹ and › buttons |
 | `delete` | Delete button on your own photos (Photos by me tiles and the viewer) |
-| `save` | Save button at the top of the full-screen viewer, next to × (three moving bars replace it while the photo is fetched) |
+| `save` | Save button at the top of the full-screen viewer, next to × (the site puts a download icon in front; three moving bars replace both while the photo is fetched) |
 | `saved` / `saveFailed` | Small black note at the bottom after Save worked / didn't. Browsers never tell the site the real folder, so keep it general ("Saved to Downloads") |
 | `confirmTitle` / `confirmRemove` / `confirmKeep` | The "remove this photo?" question and its two buttons |
 | `otherPhoneTitle` | Heading above Google's sign-in button at the end of Photos by me |
@@ -178,6 +193,8 @@ Placeholders in `{braces}` are filled in by the site; keep them.
 | `errors.too_large` | … the photo is larger than the backend accepts |
 | `errors.rate_limited` | … too many uploads from one phone in an hour |
 | `errors.signin_failed` | … Google sign-in didn't work |
+| `errors.key` / `errors.tries` | … the gallery code was refused / too many wrong codes (the code box then shows instead) |
+| `code.*` | The gallery code box, shown only when `GALLERY_KEY` is set in the Apps Script: `title`, `body`, `label`, `open`, and `wrong` / `tries` (shown when a code was refused / too many wrong ones) |
 
 ### text.privacy (privacy page)
 The words of `privacy.html`. Plain text only (no `{placeholders}`); the page needs no
@@ -204,6 +221,11 @@ Deploy → Manage deployments → Edit → **New version**
 | `WEDDING_SHEET_ID` | the wedding Sheet's ID | The wedding Sheet. It can be private: this script runs as its owner and is the only thing that reads it for the site (the tabs in `SITE_TABS`, and the Settings tab for the pause switch). |
 | `SETTINGS_TAB` | `Settings` | Tab in the wedding Sheet with the key/value settings. |
 | `SITE_TABS` | `Settings`, `Program`, `Accommodation`, `Locations`, `Contacts` | The only tabs of the wedding Sheet the site can ask for; any other tab (private notes, a guest list) is never given out. Must match `sheet.tabs` in `site-config.js`. |
+| `ADMIN_TABS` | `Accommodation` | Tabs only admin mode receives. Guests get an empty tab, which also replaces any copy saved on their phone earlier. |
+| `ADMIN_ROW_COLUMN` | `admin_only` | A row with `yes` in this column (any tab) is left out for guests. |
+| `ADMIN_COLUMN_PREFIX` | `admin_` | Columns whose header starts with this (any tab, e.g. `admin_note`) are left out for guests. |
+| `ADMIN_TRIES_PER_HOUR` | `20` | Wrong admin keys allowed per hour, from all phones together; after that admin mode is refused for the rest of the hour. The key itself is the Script property `ADMIN_KEY` ([GALLERY_SETUP.md](GALLERY_SETUP.md#admin-key-and-gallery-code)). |
+| `GALLERY_TRIES_PER_HOUR` | `10` | Wrong gallery codes allowed per phone per hour. The code itself is the Script property `GALLERY_KEY`. |
 | `SITE_CACHE_SECONDS` | `10` | How long a tab's rows are remembered between requests: the Sheet is read at most once per tab per this many seconds, however many guests ask. An edit in the Sheet (laptop or Sheets app) reaches the site within about this long plus `sheet.refreshAfterMs`. Any value from 1 to 21600 works (the "every 1, 5, 10, 15 or 30 minutes" limit is only for timer triggers); lower = fresher edits but more Sheet reads. |
 | `UPLOADS_KEY` | `gallery_uploads` | Settings key of the pause switch: `no` (or `n`, `false`, `0`, `off`, `hide`) pauses uploads. Missing or blank = open. |
 | `GOOGLE_CLIENT_ID` | blank | Google sign-in client ID; must be the same as `gallery.googleClientId` in `site-config.js`. Blank = every sign-in is refused. |

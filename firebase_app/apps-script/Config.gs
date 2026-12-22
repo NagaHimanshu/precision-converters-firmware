@@ -26,6 +26,22 @@ var CONFIG = {
   // sheet.refreshAfterMs). At most one Sheet read per tab per this many seconds, however
   // many guests ask. Allowed: 1 to 21600; 10 keeps the script well inside Google's limits.
   SITE_CACHE_SECONDS: 10,
+  // Admin mode (5 taps on the countdown, then the admin key). The key itself is NOT here:
+  // it is the Script property ADMIN_KEY (Project Settings > Script properties); blank or
+  // missing = admin mode is off. Guests never receive:
+  // - these whole tabs (the Stay screen is for the admin only):
+  ADMIN_TABS: ["Accommodation"],
+  // - rows with yes in this column (any tab), e.g. a surprise in the Program:
+  ADMIN_ROW_COLUMN: "admin_only",
+  // - columns whose header starts with this (any tab), e.g. admin_note:
+  ADMIN_COLUMN_PREFIX: "admin_",
+  // Wrong admin keys allowed per hour (from all phones together). After that, admin mode
+  // is refused for the rest of the hour; guests are not affected.
+  ADMIN_TRIES_PER_HOUR: 20,
+  // Gallery code: the Script property GALLERY_KEY (one code, or several separated by
+  // commas; capital letters don't matter). Blank or missing = no code needed.
+  // Wrong codes allowed per phone per hour; after that the phone waits for the hour to end.
+  GALLERY_TRIES_PER_HOUR: 10,
   // Settings key for the pause-uploads switch: "no" (or n/false/0/off/hide) pauses uploads.
   UPLOADS_KEY: "gallery_uploads",
   // Google sign-in OAuth client ID (the same value as gallery.googleClientId on the site).

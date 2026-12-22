@@ -67,14 +67,20 @@ ignored, so you can add your own notes columns.
 The `show_…` rows are optional — see [Showing or hiding sections](#showing-or-hiding-sections).
 
 ### Program
-| date | time | event | venue | note |
-|---|---|---|---|---|
-| 2026-12-12 | 7:45 AM | Muhurtham | Royal Convention Hall | |
+| date | time | event | venue | note | admin_only | admin_note |
+|---|---|---|---|---|---|---|
+| 2026-12-12 | 7:45 AM | Muhurtham | Royal Convention Hall | | | Priest arrives 7:15 |
+| 2026-12-12 | 9:30 AM | Surprise dance | Royal Convention Hall | | yes | Music on Ravi's phone |
 
 - **date**: `YYYY-MM-DD` is safest. `12/12/2026` and `12 Dec 2026` also work.
 - **time**: `7:45 AM`, `7 PM` or `19:45`. It is shown exactly as typed.
 - **venue**: if it matches a name in the Locations tab, a "Map" link appears.
 - Rows can be in any order; the site sorts by date and time.
+- **admin_only** (optional): `yes` = only you see this row, in admin mode (marked
+  "Admin only"). Guests' phones never receive it. Blank or `no` = everyone sees it.
+- **admin_note** (optional): a note only you see, in admin mode, in a pink box under the
+  event. Guests' phones never receive it. (Any column whose header starts with `admin_`
+  is admin-only, in every tab.)
 
 ### Accommodation
 | sno | name | alias | hotel | room | note |
@@ -88,6 +94,8 @@ The `show_…` rows are optional — see [Showing or hiding sections](#showing-o
 - The list is grouped under each **hotel** (in the order hotels first appear in
   the sheet) and sorted by **room** inside each hotel; the site numbers the
   rows 1, 2, 3… itself. `sno` only decides the order for people in the same room.
+- **Only you see this tab, in admin mode.** Room details are sent to guests personally,
+  so guests' phones never receive this tab, and `show_stay` makes no difference.
 
 ### Locations
 | name | address | map_link | note |
@@ -135,8 +143,30 @@ In the **Settings** tab add a row (column `key`, column `value`):
   1–5 minutes; no redeploy.
 - The photos themselves are not in this Sheet: they are in a Drive folder, listed
   in a separate private spreadsheet that the Gallery setup creates.
-- Hidden only means "not shown in the app". The sheet is readable by anyone
-  with its link, so don't rely on this for anything truly secret.
+- `show_stay` does nothing any more: Stay only shows in admin mode (below).
+- Hidden only means "not shown in the app": a hidden section's tab still reaches every
+  phone. For anything private use `admin_only` / `admin_` columns, or the Accommodation
+  tab. Those are left out by the Apps Script before anything is sent to a guest.
+
+## Admin mode
+
+Admin mode lets you see the private parts on the site. Tap the countdown on the home
+screen ("10 days to go") **5 times quickly**. A box asks for the 6-digit **admin key** (number
+keypad, typed as dots; the eye button shows them; then tap **Open**). The taps alone do nothing; only the
+right key turns it on. While it is on, the home screen
+shows "🔒 Admin mode · Exit" at the bottom, the **Stay** tile appears, and **Program**
+shows the `admin_only` rows and the `admin_note` notes. The phone stays in admin mode
+until you tap **Exit**, which goes straight back to the guest view.
+
+The whole **Accommodation** tab is admin-only (no extra columns needed): guests' phones
+never receive it. In other tabs, a row with `yes` in an `admin_only` column and any column
+whose name starts with `admin_` (e.g. `admin_note`) reach only the admin.
+
+The key is not in the Sheet or the site's files. It is in the Apps Script, so only the
+wedding Google account can see or change it:
+[GALLERY_SETUP.md → Admin key and gallery code](GALLERY_SETUP.md#admin-key-and-gallery-code).
+If you change it, every phone that was in admin mode leaves it the next time it opens
+the site.
 
 ## Rules for helpers
 

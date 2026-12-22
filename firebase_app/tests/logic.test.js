@@ -323,6 +323,49 @@
     eq(siteRows(undefined), []);
   });
 
+  test("siteRowsFor: guests get no admin tabs, rows or columns", function () {
+    const rules = { adminTabs: ["Accommodation"], rowColumn: "admin_only", columnPrefix: "admin_" };
+    const program = [
+      ["date", "time", "event", "Admin Only", "admin_note", "note", "administrator"],
+      ["d1", "9:00", "Haldi", "", "bring flowers", "n1", "x"],
+      ["d1", "9:30", "Surprise", " YES ", "secret", "", "y"],
+      ["d1", "10:00", "Lunch", "no", "", "n3", "z"],
+    ];
+    eq(siteRowsFor("Program", program, false, rules), [
+      ["date", "time", "event", "note", "administrator"],
+      ["d1", "9:00", "Haldi", "n1", "x"],
+      ["d1", "10:00", "Lunch", "n3", "z"],
+    ], "admin_only rows and admin_* columns gone; 'administrator' is not an admin column");
+    eq(siteRowsFor("Program", program, true, rules), program, "the admin sees everything");
+    eq(siteRowsFor("Accommodation", [["name", "room"], ["A", "1"]], false, rules), [], "admin tab: empty, not null");
+    eq(siteRowsFor("Accommodation", [["name", "room"], ["A", "1"]], true, rules), [["name", "room"], ["A", "1"]]);
+    eq(siteRowsFor("Settings", [["key", "value"], ["bride", "R"]], false, rules), [["key", "value"], ["bride", "R"]],
+      "tabs without admin columns are unchanged");
+    eq(siteRowsFor("Program", [["date", "event"], ["d1"]], false, rules), [["date", "event"], ["d1", ""]], "short rows filled");
+    eq(siteRowsFor("Program", [], false, rules), []);
+    eq(siteRowsFor("Program", [["", "event", "admin_only"], ["x", "E", "yes"], ["y", "F", ""]], false,
+      { adminTabs: [], rowColumn: "", columnPrefix: "" }), [["", "event", "admin_only"], ["x", "E", "yes"], ["y", "F", ""]],
+      "no rules: nothing hidden (a blank header is not the admin column)");
+    eq(program[2][3], " YES ", "input not changed");
+  });
+
+  test("galleryCodeOk and adminKeyOk", function () {
+    eq(galleryCodeOk("anything", ""), true, "no code set = open");
+    eq(galleryCodeOk(undefined, " , "), true);
+    eq(galleryCodeOk("Mango26", "mango26"), true, "capitals don't matter");
+    eq(galleryCodeOk("  mango26 ", "MANGO26"), true, "spaces around don't matter");
+    eq(galleryCodeOk("kiwi", "mango26, Kiwi"), true, "any of several codes");
+    eq(galleryCodeOk("mango", "mango26"), false);
+    eq(galleryCodeOk("", "mango26"), false);
+    eq(galleryCodeOk(undefined, "mango26"), false);
+    eq(adminKeyOk("Secret-Key-12", "Secret-Key-12"), true);
+    eq(adminKeyOk(" Secret-Key-12 ", "Secret-Key-12 "), true, "spaces around ignored");
+    eq(adminKeyOk("secret-key-12", "Secret-Key-12"), false, "admin key is exact");
+    eq(adminKeyOk("", ""), false, "no key set = admin off");
+    eq(adminKeyOk("x", ""), false);
+    eq(adminKeyOk(12, "12"), false, "not text");
+  });
+
   test("triggerMinutes", function () {
     eq(triggerMinutes(15), { minutes: 15, valid: true });
     eq(triggerMinutes(1), { minutes: 1, valid: true });
@@ -767,7 +810,9 @@
   /* ---------- the wedding Sheet's tabs (action "sheet") ---------- */
 
   const WEDDING = {
-    Program: [["date", "time", "event"], ["2027-01-01", "10:00", "Muhurtham"]],
+    Program: [["date", "time", "event", "admin_only", "admin_note"],
+      ["2027-01-01", "10:00", "Muhurtham", "", "call priest at 9"],
+      ["2027-01-01", "9:30", "Surprise dance", "yes", "keep quiet"]],
     Accommodation: [["sno", "name", "room"], [1, "Ravi uncle", 101], [2, "Latha aunty", ""]],
     "Private notes": [["secret"], ["do not share"]],
   };
@@ -787,9 +832,62 @@
     eq(r.body.ok, true);
     eq(Object.keys(r.body.tabs), CONFIG.SITE_TABS, "the listed tabs, in order");
     eq(r.body.tabs.Settings, [["key", "value"], ["bride", "Rishika"]]);
-    eq(r.body.tabs.Accommodation, [["sno", "name", "room"], ["1", "Ravi uncle", "101"], ["2", "Latha aunty", ""]], "every cell is text");
+    eq(r.body.tabs.Accommodation, [], "guests: the admin-only tab is empty");
+    eq(weddingTab(env, "Accommodation").reads, 0, "and not even read");
+    eq(r.body.tabs.Program, [["date", "time", "event"], ["2027-01-01", "10:00", "Muhurtham"]],
+      "guests: no admin rows or columns");
+    eq(r.body.admin, undefined);
     eq(r.body.tabs.Locations, null, "a tab the Sheet doesn't have comes back null");
     eq(r.body.tabs.Contacts, null);
+  });
+
+  test("code.gs sheet with the admin key gives everything", async function () {
+    const env = fakeGoogle({ wedding: WEDDING, props: { ADMIN_KEY: "Owner-Key-2027" } });
+    const r = await post(env, { action: "sheet", admin: "Owner-Key-2027" });
+    eq(r.body.ok, true);
+    eq(r.body.admin, true);
+    eq(r.body.tabs.Accommodation, [["sno", "name", "room"], ["1", "Ravi uncle", "101"], ["2", "Latha aunty", ""]], "every cell is text");
+    eq(r.body.tabs.Program.length, 3, "admin rows too");
+    eq(r.body.tabs.Program[0], ["date", "time", "event", "admin_only", "admin_note"]);
+    const guest = await post(env, { action: "sheet" });
+    eq(guest.body.tabs.Program.length, 2, "the cached full rows are still filtered for guests");
+    eq(guest.body.tabs.Accommodation, []);
+  });
+
+  test("code.gs sheet refuses a wrong admin key, then locks for the hour", async function () {
+    const env = fakeGoogle({ wedding: WEDDING, props: { ADMIN_KEY: "Owner-Key-2027" } });
+    eq((await post(env, { action: "sheet", admin: "owner-key-2027" })).body, { ok: false, code: "admin" }, "exact key");
+    eq((await post(env, { action: "sheet", admin: 5 })).body, { ok: false, code: "admin" });
+    for (let i = 2; i < CONFIG.ADMIN_TRIES_PER_HOUR; i++) await post(env, { action: "sheet", admin: "guess" + i });
+    eq((await post(env, { action: "sheet", admin: "Owner-Key-2027" })).body, { ok: false, code: "admin_locked" },
+      "after too many wrong keys even the right one waits");
+    eq((await post(env, { action: "sheet" })).body.ok, true, "guests are not affected");
+    const off = fakeGoogle({ wedding: WEDDING });
+    eq((await post(off, { action: "sheet", admin: "" })).body.ok, true, "an empty key = a guest");
+    eq((await post(off, { action: "sheet", admin: "anything" })).body, { ok: false, code: "admin" }, "no ADMIN_KEY = admin off");
+  });
+
+  test("code.gs gallery code: needed only when GALLERY_KEY is set", async function () {
+    const open = fakeGoogle();
+    eq((await post(open, { action: "list", device: DEV_A, limit: 5 })).body.ok, true, "no GALLERY_KEY: no code needed");
+    const env = fakeGoogle({ props: { GALLERY_KEY: "Mango26, kiwi" } });
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5 })).body, { ok: false, code: "key" }, "no code");
+    eq((await post(env, { action: "heart", device: DEV_A, id: "p", on: true })).body, { ok: false, code: "key" }, "every gallery action");
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "apple" })).body, { ok: false, code: "key" }, "wrong code");
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: " mango26 " })).body.ok, true, "typed loosely");
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "KIWI" })).body.ok, true, "any of the codes");
+    eq((await post(env, { action: "sheet" })).body.ok !== undefined, true, "the Sheet needs no code");
+  });
+
+  test("code.gs gallery code: too many wrong codes from one phone", async function () {
+    const env = fakeGoogle({ props: { GALLERY_KEY: "mango26" } });
+    for (let i = 0; i < 5; i++) await post(env, { action: "list", device: DEV_A, limit: 5 });
+    for (let i = 0; i < CONFIG.GALLERY_TRIES_PER_HOUR; i++) {
+      eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "x" + i })).body.code, "key");
+    }
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "mango26" })).body, { ok: false, code: "tries" },
+      "this phone waits for the hour (asking without a code didn't count)");
+    eq((await post(env, { action: "list", device: DEV_B, limit: 5, key: "mango26" })).body.ok, true, "other phones are fine");
   });
 
   test("code.gs sheet only gives the tabs on the list", async function () {
@@ -826,10 +924,10 @@
   test("code.gs sheet: a broken tab is null, all broken is unavailable", async function () {
     const env = fakeGoogle({ wedding: WEDDING });
     weddingTab(env, "Program").getDataRange = () => { throw new Error("boom"); };
-    const r = await post(env, { action: "sheet", tabs: ["Program", "Accommodation"] });
+    const r = await post(env, { action: "sheet", tabs: ["Settings", "Program"] });
     eq(r.body.ok, true);
     eq(r.body.tabs.Program, null);
-    ok(Array.isArray(r.body.tabs.Accommodation), "the other tab still answers");
+    ok(Array.isArray(r.body.tabs.Settings), "the other tab still answers");
     ok(env.state.logs.some((l) => /Program/.test(l)), "the problem is logged");
     const down = fakeGoogle({ sheetsDown: true });
     const d = await post(down, { action: "sheet" });
@@ -841,7 +939,7 @@
     const env = fakeGoogle({ wedding: WEDDING });
     (await codeWith(env)).checkSheetAccess();
     const log = env.state.logs.join("\n");
-    ok(/Program: 1 data rows/.test(log) && /Accommodation: 2 data rows/.test(log), "counts rows");
+    ok(/Program: 2 data rows/.test(log) && /Accommodation: 2 data rows/.test(log), "counts rows");
     ok(/Locations: TAB NOT FOUND/.test(log), "says which tab is missing");
     ok(!/Private notes/.test(log), "only the listed tabs");
   });

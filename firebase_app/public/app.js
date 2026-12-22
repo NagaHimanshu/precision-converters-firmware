@@ -6,8 +6,12 @@
   const CFG = self.SITE_CONFIG;
   const T = CFG.text;
   const COLS = CFG.sheet.columns;
-  const CACHE_KEY = "site-data";
+  const CACHE_KEY = "site-data";               // the guest's copy of the Sheet
+  const ADMIN_CACHE_KEY = "site-data-admin";   // the admin's copy, kept apart so Exit can show the guest's at once
   const HINT_KEY = "install-hint-dismissed";
+  const ADMIN_KEY_STORE = "admin-key";       // the admin key, on the admin's own phone only
+  const GALLERY_CODE_KEY = "gallery-code";   // the gallery code this phone typed
+  const GALLERY_NEEDS_CODE_KEY = "gallery-needs-code";   // "1" = the backend asked this phone for a code
   const YES = /^(y|yes|true|1|on|show)$/i;
   const NO = /^(n|no|false|0|off|hide)$/i;
 
@@ -24,6 +28,7 @@
   let lastFetch = 0;
   let navigatedInApp = false;
   let programScrolled = false;
+  let adminKey = "";   // set (from storage) once the Apps Script has accepted it
 
   /* ---------- Small helpers ---------- */
 
@@ -70,6 +75,17 @@
     try { localStorage.setItem(key, value); } catch (e) { /* private mode: ignore */ }
   }
 
+  function storageRemove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* private mode: ignore */ }
+  }
+
+  // An Error carrying the backend's short code (e.g. "admin").
+  function codeError(code) {
+    const err = new Error("Refused: " + code);
+    err.code = code;
+    return err;
+  }
+
   /* ---------- Icons (decorative line art, no content) ---------- */
 
   const ICONS = {
@@ -81,6 +97,9 @@
     back: '<path d="M15 5l-7 7 7 7"/>',
     navigate: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>',
     whatsapp: '<path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/><path d="M9.5 9.5c.3 2 2 4 5 5"/>',
+    download: '<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 15.5v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>',
   };
 
   const SPRIG =
@@ -116,8 +135,10 @@
 
   // One request to the Apps Script web app, which reads the (private) Sheet and answers with
   // every tab as rows of text, header row first. A tab it couldn't read comes back empty and
-  // keeps its last saved copy (see refresh); only a failure of the whole request throws.
-  async function fetchRaw() {
+  // keeps its last saved copy (see refresh); only a failure of the whole request throws
+  // (err.code = the backend's code, e.g. "admin" for a refused admin key).
+  // key: the admin key to send ("" = a guest). Resolves { raw, admin }.
+  async function fetchRaw(key) {
     const tabs = CFG.sheet.tabs;
     const raw = {};
     if (!CFG.sheet.endpoint) throw new Error("sheet.endpoint is empty in site-config.js");
@@ -128,7 +149,7 @@
       const res = await fetch(CFG.sheet.endpoint, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "sheet", tabs: Object.values(tabs) }),
+        body: JSON.stringify(Object.assign({ action: "sheet", tabs: Object.values(tabs) }, key ? { admin: key } : {})),
         signal: controller.signal,
       });
       if (!res.ok) throw new Error("Sheet request " + res.status);
@@ -136,13 +157,13 @@
     } finally {
       clearTimeout(timer);
     }
-    if (!body || body.ok !== true || !body.tabs) throw new Error("Sheet request refused: " + (body && body.code));
+    if (!body || body.ok !== true || !body.tabs) throw codeError(String(body && body.code));
     for (const [key, tab] of Object.entries(tabs)) {
       if (Array.isArray(body.tabs[tab])) raw[key] = body.tabs[tab];
       else console.warn("Tab failed:", tab);
     }
     if (!Object.keys(raw).length) throw new Error("No tab came back");
-    return raw;
+    return { raw, admin: body.admin === true };
   }
 
   // Turns raw rows into records keyed by the site's field names.
@@ -185,24 +206,46 @@
     return m;
   }
 
+  function isAdmin() {
+    return !!adminKey;
+  }
+
   // Sections can be hidden from the Settings tab (or site-config.js before data loads).
+  // Admin-only sections (admin.sections) show only in admin mode, whatever the Sheet says.
   function isVisible(section) {
+    if (CFG.admin.sections.includes(section)) return isAdmin();
     if (!(section in CFG.sheet.showKeys)) return true;
     return model ? model.visible[section] : !!CFG.features[section];
   }
 
+  // Where this phone's copy of the Sheet is saved: admin mode has its own.
+  function cacheKey() {
+    return isAdmin() ? ADMIN_CACHE_KEY : CACHE_KEY;
+  }
+
+  // Saves and shows fresh tabs; tabs that failed this time keep their last saved copy.
+  function takeFresh(fresh) {
+    const raw = Object.assign({}, cachedRaw(), fresh);
+    storageSet(cacheKey(), JSON.stringify({ savedAt: Date.now(), raw }));
+    model = buildModel(raw);
+    renderAll();
+  }
+
   async function refresh() {
     lastFetch = Date.now();
+    const key = adminKey;
     try {
-      const fresh = await fetchRaw();
-      // Tabs that failed this time keep their last saved copy.
-      const raw = Object.assign({}, cachedRaw(), fresh);
-      storageSet(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), raw }));
-      model = buildModel(raw);
-      renderAll();
+      const got = await fetchRaw(key);
+      if (key !== adminKey) return;   // admin mode began or ended meanwhile: that one is in charge
+      if (key && !got.admin) throw codeError("admin");
+      takeFresh(got.raw);
       hideStatus();
     } catch (err) {
+      if (key !== adminKey) return;
       console.warn("Data load failed:", err);
+      // The admin key was changed (or removed) in Apps Script: back to a guest's view.
+      if (key && err.code === "admin") return endAdmin(T.admin.ended);
+      if (key && err.code === "admin_locked" && model) return showStatus(T.admin.locked, 5000);
       if (model) showStatus(T.status.offline, 5000);
       else {
         // Nothing saved yet: still show the screens, each saying it is being updated.
@@ -215,7 +258,7 @@
 
   function cachedRaw() {
     try {
-      return JSON.parse(storageGet(CACHE_KEY)).raw || {};
+      return JSON.parse(storageGet(cacheKey())).raw || {};
     } catch (e) {
       return {};
     }
@@ -296,11 +339,12 @@
     photo.alt = fill(T.heroPhotoAlt, v);
 
     $("hero-names").replaceChildren(s.bride, h("span", { class: "joiner" }, T.heroJoiner), s.groom);
+    $("hero-names").hidden = !s.bride && !s.groom;   // no lone "weds" before the names are in
 
     const wedding = parseDate(s.weddingDate);
     $("hero-date").replaceChildren(
       wedding ? formatDate(wedding, true) : s.weddingDate,
-      s.city ? h("br") : null,
+      s.city ? h("br") : "",   // (replaceChildren would write null as "null")
       s.city
     );
     $("hero-tagline").textContent = s.tagline;
@@ -323,6 +367,8 @@
     const strip = $("home-contacts");
     strip.replaceChildren(icon("phone"), T.contactsStrip);
     strip.hidden = !(isVisible("contacts") && model.contacts.ok && model.contacts.rows.length);
+
+    renderAdminBar();
   }
 
   /* ---------- Program ---------- */
@@ -390,15 +436,19 @@
           const isNow = e === nowEvent;
           const isNext = e === nextEvent;
           const link = links[norm(e.venue)];
-          return h("li", { class: "event" + (isNow ? " is-now" : "") + (isNext ? " is-next" : "") },
+          // Only the admin's phone ever gets these two (the Apps Script leaves them out for guests).
+          const adminRow = YES.test(e.adminOnly || "");
+          return h("li", { class: "event" + (isNow ? " is-now" : "") + (isNext ? " is-next" : "") + (adminRow ? " is-admin" : "") },
             h("div", { class: "event-time" }, e.time,
               isNow && h("span", { class: "badge badge-now" }, T.program.happeningNow),
-              isNext && h("span", { class: "badge badge-next" }, T.program.upNext)),
+              isNext && h("span", { class: "badge badge-next" }, T.program.upNext),
+              adminRow && h("span", { class: "badge badge-admin" }, T.admin.badge)),
             h("p", { class: "event-name" }, e.event),
             e.venue && h("p", { class: "event-venue" }, e.venue,
               link && h("a", { class: "map-link", href: link, target: "_blank", rel: "noopener" },
                 icon("navigate"), T.program.openMap)),
-            e.note && h("p", { class: "event-note" }, e.note));
+            e.note && h("p", { class: "event-note" }, e.note),
+            e.adminNote && h("p", { class: "event-admin-note" }, T.admin.noteLabel + " " + e.adminNote));
         }))
       )
     ));
@@ -524,7 +574,8 @@
     "gallery/view-viewer.js", "gallery/view-panel.js", "gallery/gallery.js",
   ];
   let gallery = null;           // the mounted module
-  let galleryState = "idle";    // idle | loading | ready | failed
+  let galleryState = "idle";    // idle | loading | ready | failed | code (asking for the gallery code)
+  let codeMessage = "";         // why the code box is shown again ("" = first time)
   let galleryRun = 0;           // bumped by each try; a late answer from an older one is dropped
 
   // async = false: the files all download at once and still run in list order.
@@ -605,6 +656,8 @@
       const box = h("div", { class: "gallery-root" });
       gallery = self.WeddingGallery.mount(box, {
         cfg: CFG, text: T.gallery, h, icon, fill, storageGet, storageSet,
+        galleryCode: () => storageGet(GALLERY_CODE_KEY) || "",
+        onCodeRefused: (code) => setTimeout(() => run === galleryRun && askGalleryCode(code)),
         uploadsOpen: uploadsOpen(),
         goContacts: () => { location.hash = "contacts"; },
         locale: CFG.locale,
@@ -618,6 +671,46 @@
       console.warn("Gallery failed:", err);
       showGalleryError();
     });
+  }
+
+  /* ---------- The gallery code ---------- */
+
+  // The backend wants a code (GALLERY_KEY is set in Apps Script): "key" = none or a wrong
+  // one, "tries" = too many wrong ones from this phone. The Gallery stops and asks for it.
+  function askGalleryCode(code) {
+    if (galleryState === "code") return;
+    const typed = storageGet(GALLERY_CODE_KEY);
+    codeMessage = code === "tries" ? T.gallery.code.tries : typed ? T.gallery.code.wrong : "";
+    storageRemove(GALLERY_CODE_KEY);
+    storageSet(GALLERY_NEEDS_CODE_KEY, "1");   // next time the box shows at once
+    galleryRun++;   // an answer still on its way from the stopped copy is dropped
+    stopGallery();
+    galleryState = "code";
+    showCodeCard();
+  }
+
+  function showCodeCard() {
+    const C = T.gallery.code;
+    const digits = CFG.gallery.codeDigits;
+    const openButton = h("button", { class: "btn", type: "submit" }, C.open);
+    const { input, field } = keyInput({ id: "gallery-code", "data-g": "code-input" }, digits);
+    const form = h("form", { class: "code-form", novalidate: "", onsubmit: (event) => {
+      event.preventDefault();
+      const code = keyValue(input, digits);
+      if (!code) return input.focus();
+      storageSet(GALLERY_CODE_KEY, code);
+      codeMessage = "";
+      galleryState = "idle";
+      startGallery();
+    } },
+    h("label", { for: "gallery-code" }, C.label),
+    field,
+    openButton);
+    galleryCard(
+      h("h3", { "data-g": "state" }, C.title),
+      h("p", null, C.body),
+      form,
+      codeMessage && h("p", { class: "code-message", role: "alert", "data-g": "code-message" }, codeMessage));
   }
 
   /* ---------- The Gallery's first photos, asked for early ---------- */
@@ -649,15 +742,25 @@
     if (!model || !isVisible("gallery") || currentRoute() === "gallery" || navigator.onLine === false) return;
     try {
       const device = galleryDevice();
+      const code = storageGet(GALLERY_CODE_KEY) || "";
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), G.requestTimeoutMs);
       const answer = fetch(G.endpoint, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "list", device, limit: G.pageSize }),
+        body: JSON.stringify(Object.assign({ action: "list", device, limit: G.pageSize }, code ? { key: code } : {})),
         signal: controller.signal,
       }).then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
-        .then((body) => (body && body.ok === true ? body : Promise.reject(new Error("not ok"))));
+        .then((body) => {
+          // The answer also says whether the Gallery wants a code, so tapping it can ask at once
+          // (and stops asking if GALLERY_KEY was removed).
+          if (body && body.ok === true) {
+            if (!code) storageRemove(GALLERY_NEEDS_CODE_KEY);
+            return body;
+          }
+          if (body && (body.code === "key" || body.code === "tries")) storageSet(GALLERY_NEEDS_CODE_KEY, "1");
+          return Promise.reject(new Error("not ok"));
+        });
       answer.then(() => clearTimeout(timer), () => clearTimeout(timer));
       early = { device, at: Date.now(), answer, taken: false };
     } catch (err) {
@@ -691,8 +794,14 @@
         h("h3", null, T.gallery.comingSoonTitle),
         h("p", null, T.gallery.comingSoonBody));
     }
+    if (galleryState === "code") { if (!$("gallery-code")) showCodeCard(); return; }
     if (galleryState === "ready") callGallery((g) => g.update({ uploadsOpen: uploadsOpen() }));
-    else if (galleryState === "idle" && currentRoute() === "gallery" && isVisible("gallery")) startGallery();
+    else if (galleryState === "idle" && currentRoute() === "gallery" && isVisible("gallery")) {
+      // A code is needed and none is typed yet: ask straight away instead of opening the
+      // Gallery only to be refused.
+      if (!storageGet(GALLERY_CODE_KEY) && storageGet(GALLERY_NEEDS_CODE_KEY)) askGalleryCode("key");
+      else startGallery();
+    }
   }
 
   /* ---------- Contacts ---------- */
@@ -723,6 +832,125 @@
           hasWhatsapp && h("a", { class: "btn btn-outline", href: fill(CFG.whatsappUrl, { number }), target: "_blank", rel: "noopener" },
             icon("whatsapp"), T.contacts.whatsapp)));
     }));
+  }
+
+  /* ---------- Key boxes (admin key, gallery code) ---------- */
+
+  // A key typed like a password (dots), with an eye button on its right that shows / hides it
+  // (its spoken name is text.keyBox.show / hide).
+  // digits > 0: a key of that many digits, typed on the number keypad; the box keeps only
+  // digits. 0 = any text. Either way it is sent only when Open (or Enter) is pressed.
+  function keyInput(props, digits) {
+    const input = h("input", Object.assign({ type: "password", autocomplete: "off", autocapitalize: "none",
+      spellcheck: "false", enterkeyhint: "go" },
+      digits > 0 ? { inputmode: "numeric", pattern: "[0-9]*", maxlength: digits } : {}, props));
+    if (digits > 0) {
+      input.addEventListener("input", () => {
+        const typed = keyValue(input, digits);
+        if (typed !== input.value) input.value = typed;
+      });
+    }
+    const toggle = h("button", { class: "key-toggle", type: "button", "aria-pressed": "false",
+      "aria-controls": props.id, "aria-label": T.keyBox.show, onclick: () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        toggle.replaceChildren(icon(show ? "eyeOff" : "eye"));
+        toggle.setAttribute("aria-label", show ? T.keyBox.hide : T.keyBox.show);
+        toggle.setAttribute("aria-pressed", String(show));
+        input.focus();
+      } }, icon("eye"));
+    return { input, field: h("div", { class: "key-field" }, input, toggle) };
+  }
+
+  // What the box holds, as it is checked: only the digits for a digits key.
+  function keyValue(input, digits) {
+    return digits > 0 ? input.value.replace(/\D/g, "").slice(0, digits) : input.value.trim();
+  }
+
+  /* ---------- Admin mode ---------- */
+
+  // The small line on the home screen while admin mode is on.
+  function renderAdminBar() {
+    let bar = $("admin-bar");
+    if (!bar) {
+      bar = h("p", { class: "admin-bar", id: "admin-bar", hidden: "" });
+      $("view-home").append(bar);
+    }
+    if (!isAdmin()) return (bar.hidden = true);
+    bar.replaceChildren(h("span", null, T.admin.bar),
+      h("button", { class: "admin-exit", type: "button", onclick: () => endAdmin("") }, T.admin.exit));
+    bar.hidden = false;
+  }
+
+  // Back to a guest's view: the key and the admin's copy are forgotten, the guest's copy
+  // (saved before admin mode began) shows at once, then the Sheet is asked again as a guest.
+  function endAdmin(message) {
+    adminKey = "";
+    storageRemove(ADMIN_KEY_STORE);
+    storageRemove(ADMIN_CACHE_KEY);
+    if (!loadCached()) {
+      model = buildModel({});
+      showStatus(T.status.loading);
+    }
+    renderAll();
+    if (message) showStatus(message, 6000);
+    refresh();
+  }
+
+  // Taps on the countdown: `taps` of them within `tapWindowMs` open the admin key box.
+  // The taps alone never switch anything on: only a key the Apps Script accepts does.
+  function setupAdminTaps() {
+    let taps = [];
+    $("hero-countdown").addEventListener("click", () => {
+      const now = Date.now();
+      taps = taps.filter((t) => now - t < CFG.admin.tapWindowMs);
+      taps.push(now);
+      if (taps.length < CFG.admin.taps) return;
+      taps = [];
+      if (!isAdmin() && !$("admin-box")) openAdminBox();
+    });
+  }
+
+  function openAdminBox() {
+    const A = T.admin;
+    const digits = CFG.admin.keyDigits;
+    const openButton = h("button", { class: "btn", type: "submit" }, A.open);
+    const { input, field } = keyInput({ id: "admin-key" }, digits);
+    const message = h("p", { class: "admin-message", role: "status" });
+    const close = () => overlay.remove();
+    const form = h("form", { class: "admin-box", novalidate: "", onsubmit: async (event) => {
+      event.preventDefault();
+      if (openButton.disabled) return;
+      const key = keyValue(input, digits);
+      if (!key) return input.focus();
+      openButton.disabled = true;
+      message.textContent = A.checking;
+      try {
+        const got = await fetchRaw(key);
+        if (!got.admin) throw codeError("admin");
+        adminKey = key;
+        storageSet(ADMIN_KEY_STORE, key);
+        lastFetch = Date.now();
+        close();
+        takeFresh(got.raw);
+        hideStatus();
+      } catch (err) {
+        message.textContent = err.code === "admin" ? A.wrong : err.code === "admin_locked" ? A.locked : A.failed;
+        openButton.disabled = false;
+        input.select();
+      }
+    } },
+    h("h3", null, A.title),
+    h("label", { for: "admin-key" }, A.keyLabel),
+    field,
+    message,
+    h("div", { class: "admin-actions" },
+      h("button", { class: "btn btn-outline", type: "button", onclick: close }, A.cancel),
+      openButton));
+    const overlay = h("div", { class: "admin-overlay", id: "admin-box", role: "dialog", "aria-modal": "true",
+      "aria-label": A.title, onclick: (event) => event.target === overlay && close() }, form);
+    document.body.append(overlay);
+    input.focus();
   }
 
   /* ---------- Rendering & routing ---------- */
@@ -857,6 +1085,12 @@
   /* ---------- Start ---------- */
 
   function start() {
+    adminKey = storageGet(ADMIN_KEY_STORE) || "";
+    // Older versions saved the admin's copy as the guest's: move it, so Exit never shows it.
+    if (adminKey && !storageGet(ADMIN_CACHE_KEY) && storageGet(CACHE_KEY)) {
+      storageSet(ADMIN_CACHE_KEY, storageGet(CACHE_KEY));
+      storageRemove(CACHE_KEY);
+    }
     applyTheme();
     document.title = T.status.loading;
     buildInnerHeaders();
@@ -873,6 +1107,7 @@
     refresh();
 
     $("stay-search").addEventListener("input", () => model && renderStay());
+    setupAdminTaps();
 
     // Keep "days to go" and "happening now" current while the app stays open.
     setInterval(() => {

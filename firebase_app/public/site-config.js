@@ -43,7 +43,10 @@ self.SITE_CONFIG = {
     // right side = the header text in your sheet (not case-sensitive).
     columns: {
       settings: { key: "key", value: "value" },
-      program: { date: "date", time: "time", event: "event", venue: "venue", note: "note" },
+      // admin_only (yes = only the admin sees the row) and admin_note (only the admin sees
+      // it) never reach guests' phones: the Apps Script leaves them out (see admin below).
+      program: { date: "date", time: "time", event: "event", venue: "venue", note: "note",
+        adminOnly: "admin_only", adminNote: "admin_note" },
       accommodation: { sno: "sno", name: "name", alias: "alias", hotel: "hotel", room: "room", note: "note" },
       locations: { name: "name", address: "address", mapLink: "map_link", note: "note" },
       contacts: { name: "name", role: "role", phone: "phone", whatsapp: "whatsapp" },
@@ -126,6 +129,9 @@ self.SITE_CONFIG = {
     // before the Gallery is tapped. 0 = don't ask early.
     earlyListDelayMs: 2000,
     earlyListMaxAgeMs: 120000,     // an early answer older than this is not used (asked again instead)
+    // The gallery code (GALLERY_KEY) is this many digits: number keypad, digits only.
+    // 0 = any text.
+    codeDigits: 6,
     privacyUrl: "privacy.html",    // the privacy page (linked from the sign-in card and the Ready-to-share panel)
     privacyContactsUrl: "./#contacts",  // where the privacy page's "Contact the family" goes
   },
@@ -170,6 +176,20 @@ self.SITE_CONFIG = {
     venues: true,
     gallery: false,
     contacts: true,                // "Need help? Call us" strip + Contacts screen
+  },
+
+  /* ---------- Admin mode ---------- */
+  // Tap the countdown on the home screen `taps` times within `tapWindowMs`, then type the
+  // admin key (kept in the Apps Script's Script properties as ADMIN_KEY, never here).
+  // The admin also sees admin-only rows and admin_note in the Program, and the sections
+  // below. The Apps Script decides who is admin, so guests' phones never get that data.
+  admin: {
+    taps: 5,
+    tapWindowMs: 3000,
+    // The admin key (ADMIN_KEY) is this many digits: the box shows the number keypad and
+    // keeps only digits. 0 = any text.
+    keyDigits: 6,
+    sections: ["stay"],            // only the admin sees these, whatever show_stay etc. say
   },
 
   // An event counts as "happening now" for at most this many hours
@@ -279,7 +299,7 @@ self.SITE_CONFIG = {
       prev: "Previous photo",
       next: "Next photo",
       delete: "🗑 Delete",
-      save: "⬇ Save",              // full-screen viewer: saves the photo to the phone
+      save: "Save",                // full-screen viewer: saves the photo to the phone (download icon added by the site)
       saved: "Saved to Downloads",  // small note at the bottom after Save
       saveFailed: "Couldn't save. Try again.",
       confirmTitle: "Remove this photo for everyone?",
@@ -305,6 +325,18 @@ self.SITE_CONFIG = {
         too_large: "This photo is too large to share.",
         rate_limited: "That's a lot of photos at once. Please wait a moment and try again.",
         signin_failed: "Sign-in didn't work. You can still add photos without it.",
+        key: "Please enter the gallery code.",
+        tries: "Too many wrong codes. Please try again in an hour.",
+      },
+
+      // Asked for when the Gallery needs a code (only when GALLERY_KEY is set in Apps Script).
+      code: {
+        title: "Enter the gallery code",
+        body: "Ask the family for the code.",
+        label: "Gallery code",
+        open: "Open",
+        wrong: "That code didn't work. Please check it and try again.",
+        tries: "Too many wrong codes. Please try again in an hour.",
       },
     },
 
@@ -369,6 +401,29 @@ self.SITE_CONFIG = {
       android: "Add this to your home screen for quick access.",
       androidButton: "Add",
       dismiss: "Close",
+    },
+
+    // The eye button on the right of the admin key and gallery code boxes (typed as dots):
+    // not shown, but read out by screen readers.
+    keyBox: {
+      show: "Show",
+      hide: "Hide",
+    },
+
+    admin: {
+      title: "Admin",
+      keyLabel: "Admin key",
+      open: "Open",
+      cancel: "Cancel",
+      checking: "Checking…",
+      wrong: "Wrong key.",
+      locked: "Too many wrong keys. Please try again in an hour.",
+      failed: "Couldn't check the key. Are you online?",
+      bar: "🔒 Admin mode",          // small line on the home screen while admin mode is on
+      exit: "Exit",
+      badge: "Admin only",          // on Program rows guests don't see
+      noteLabel: "🔒",              // in front of admin_note in the Program
+      ended: "Admin mode ended: the admin key was changed.",
     },
 
     status: {

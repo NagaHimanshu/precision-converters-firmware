@@ -37,7 +37,8 @@
     let toastTimer = 0;
 
     const counter = h("span", { class: "g-v-counter" });
-    const saveLabel = h("span", { class: "g-v-save-label" }, text.save);
+    // The download icon sits inside the label, so it hides with the words while busy.
+    const saveLabel = h("span", { class: "g-v-save-label" }, icon("download"), text.save);
     const saveBars = h("span", { class: "loading-bars g-v-save-bars", "aria-hidden": "true" },
       h("span"), h("span"), h("span"));
     const saveButton = h("button", { type: "button", class: "g-v-save", "data-g": "viewer-save",

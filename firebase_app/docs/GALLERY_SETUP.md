@@ -227,6 +227,23 @@ uses the new value.
 
 ## Day-to-day
 
+### Admin key and gallery code
+
+Both are kept in the Apps Script, not in the code or the Sheet: **Apps Script editor** →
+**Project Settings** (gear icon, left) → **Script properties** → **Edit script
+properties**. Change a value → **Save script properties**. It works at once: you don't
+need a new version or a redeploy. Leave `HASH_SECRET`, `FOLDER_ID` and `DATA_SHEET_ID`
+(made by `setup`) as they are.
+
+| Property | What it is |
+|---|---|
+| `ADMIN_KEY` | The key for admin mode (5 taps on the countdown, see [SHEET_SETUP.md → Admin mode](SHEET_SETUP.md#admin-mode)). **6 digits** (the key box shows a number keypad, dots and an eye button to show it; `admin.keyDigits` in site-config.js). Not a date or an easy one like `123456`. Wrong keys are counted for all phones together, so guessing 6 digits would take years. Missing or blank = admin mode is off. After 20 wrong keys in an hour (`ADMIN_TRIES_PER_HOUR`), admin mode is refused for the rest of that hour, even with the right key. Guests are not affected. |
+| `GALLERY_KEY` | The gallery code guests type once to open the Gallery (the phone remembers it). **6 digits** (number keypad, dots and an eye button to show it; `gallery.codeDigits` in site-config.js). Several codes separated by commas all work (`482913, 705246`), so you can add a new one before removing the old one. Missing or blank = no code needed. A phone that types 10 wrong codes in an hour (`GALLERY_TRIES_PER_HOUR`) waits for the rest of that hour. |
+
+**Changing the gallery code** (e.g. it reached people who shouldn't have it): type the new
+one into `GALLERY_KEY` and save. Every phone that had the old code is asked for the new one
+the next time it opens the Gallery, so send the new code to the family group first.
+
 ### Pausing uploads
 
 In the wedding Sheet's **Settings** tab set `gallery_uploads` to `no` (`off` and `hide`
@@ -308,7 +325,7 @@ warning line starting with `Gallery`. Guests never see these messages.
 | Gallery says **Coming soon** | `gallery.endpoint` in `site-config.js` is empty on the deployed site: paste the Web app URL (Part 4) and redeploy the site. |
 | Gallery says **Just a moment** / "The photos aren't loading right now" | 1. Open the Web app URL in a private window: it must show `{"ok":true,"service":"gallery"}` (Part 3, step 6). 2. The URL in `site-config.js` is exactly that one, ending in `/exec`. 3. **Who has access** = **Anyone**. 4. After a `.gs` change you published a **New version**. 5. `setup` has been run (Executions shows "Gallery is not set up" otherwise). |
 | Photos show as **grey squares** | The photos folder must be *Anyone with the link → Viewer*: open it in Drive → **Share** → General access. Or run `setup` again (it sets this). A photo added a moment ago can take a minute for Google to make its small picture (the site asks again by itself a few times; the phone that shared it shows its own copy meanwhile). |
-| **⬇ Save** says "Couldn't save. Try again." for every photo | The phone is offline, or `gallery.downloadUrl` in `site-config.js` isn't an address other sites may read (it must be the `lh3.googleusercontent.com` one, not `drive.google.com/thumbnail`). The photos folder must be *Anyone with the link → Viewer* (as for the grid). |
+| **Save** says "Couldn't save. Try again." for every photo | The phone is offline, or `gallery.downloadUrl` in `site-config.js` isn't an address other sites may read (it must be the `lh3.googleusercontent.com` one, not `drive.google.com/thumbnail`). The photos folder must be *Anyone with the link → Viewer* (as for the grid). |
 | Saved photo isn't in the iPhone's **Photos** app | Expected: iPhones put downloads in **Files → Downloads**. From there: tap the photo → Share → **Save Image**. |
 | **"Sign-in isn't available here"**, or a Google error page after tapping the Google button | In WhatsApp's or Instagram's built-in browser this is expected: there we show "Sign-in isn't available here", or Google may show its own error page instead of our message. Guests can open the link in Chrome or Safari, or just add photos without signing in. Everywhere else: check the client ID in `site-config.js` (and that the site was redeployed), and that the address in the browser bar is listed exactly under **Authorized JavaScript origins** (Part 5b). New origins can take a few hours. |
 | **"Sign-in didn't work"** after choosing an account | `GOOGLE_CLIENT_ID` in `Config.gs` is blank or not the same as `googleClientId` in `site-config.js`, or the new version wasn't published. Consent screen must say **In production** (Part 5a). |

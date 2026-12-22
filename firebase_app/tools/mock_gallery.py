@@ -13,6 +13,8 @@ nounlink (unlink answers an HTTP 500 error page; everything else as ok),
 latethumbs (a photo uploaded in this mode has no picture, "not found", for its first
 LATE_THUMB_SECONDS, like Google's thumbnail of a photo added a moment ago).
 In paused and full, uploads fail with that code too. Any other mode acts like ok.
+code (a gallery code is needed: "135790", spaces around it ignored; the code "000000" answers
+"tries", any other or none "key"; then as ok).
 Uploaded photos are kept in memory and listed only in the mode they were sent in, so
 one test's uploads don't change another mode's album.
 Google sign-in: `link` accepts only the stand-in token "mock:{name}" (anything else is
@@ -47,6 +49,8 @@ NAME_MAX_LENGTH = 40              # mirrors CONFIG.NAME_MAX_LENGTH
 SLOW_UPLOAD_SECONDS = 3
 LATE_THUMB_SECONDS = 3            # mode latethumbs (tests/views.test.js waits for this too)
 UPLOADS_KEPT = 200                # oldest stand-in uploads are forgotten past this
+MOCK_CODE = "135790"              # mode code: the stand-in GALLERY_KEY Script property
+MOCK_CODE_TRIES = "000000"        # mode code: this code answers "tries"
 MOCK_TOKEN_PREFIX = "mock:"       # stand-in Google token: "mock:{name}" (see tests/fake-gis.js)
 
 _lock = threading.Lock()
@@ -129,6 +133,13 @@ def handle_api(query, body, headers=None):
     device = req.get("device")
     if not isinstance(device, str) or not DEVICE_PATTERN.fullmatch(device):
         return _fail("invalid")
+    if mode == "code":
+        key = req.get("key")
+        key = key.strip().lower() if isinstance(key, str) else ""
+        if key == MOCK_CODE_TRIES:
+            return _fail("tries")
+        if key != MOCK_CODE:
+            return _fail("key")
     if mode == "slow":
         time.sleep(SLOW_SECONDS)
     if mode == "busy":

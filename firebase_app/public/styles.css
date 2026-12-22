@@ -599,3 +599,151 @@ a { color: inherit; }
   .tile { transition: none; }
   html { scroll-behavior: auto; }
 }
+
+/* ---------- Gallery code ---------- */
+
+.code-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  text-align: left;
+}
+
+.code-form label { font-weight: 700; }
+
+.code-form input,
+.admin-box input {
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 2px solid var(--blush);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.1rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* The key boxes: dots, centred, with Show / Hide on the right (the same space is kept
+   on the left so the text stays in the middle). */
+.key-field { position: relative; }
+
+.key-field input {
+  padding-left: 56px;
+  padding-right: 56px;
+  text-align: center;
+  letter-spacing: 0.15em;
+}
+
+/* Some browsers add their own eye / clear icon inside password boxes; our Show button
+   already does that, so theirs is hidden and every phone shows the same one button. */
+.key-field input::-ms-reveal,
+.key-field input::-ms-clear {
+  display: none;
+}
+
+.key-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+/* .key-field: stronger than the gallery card's big gold icon rule. */
+.key-field .key-toggle .icon { width: 22px; height: 22px; margin: 0; color: inherit; }
+
+.code-form input:focus,
+.admin-box input:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.code-message {
+  margin: 14px 0 0;
+  color: var(--joiner);
+  font-weight: 700;
+}
+
+/* ---------- Admin mode ---------- */
+
+/* The countdown doubles as the (hidden) way in: no text selection or tap flash on it. */
+.countdown {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.admin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 20px auto 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.admin-exit {
+  min-height: 40px;
+  padding: 4px 16px;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(62, 43, 48, 0.45);
+}
+
+.admin-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(100%, 360px);
+  padding: 22px;
+  border-radius: 20px;
+  background: var(--background);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+
+.admin-box h3 { margin: 0 0 4px; }
+.admin-box label { font-weight: 700; }
+.admin-message { min-height: 1.4em; margin: 0; color: var(--joiner); font-weight: 700; }
+.admin-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.badge-admin { border: 1.5px dashed var(--ink-soft); color: var(--ink-soft); }
+.event.is-admin .event-name { color: var(--ink-soft); }
+
+.event-admin-note {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--blush);
+  color: var(--ink);
+  font-size: 0.95rem;
+}
