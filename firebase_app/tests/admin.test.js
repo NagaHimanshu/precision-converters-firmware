@@ -234,6 +234,45 @@
     });
   }, { timeoutMs: 20000 });
 
+  test("gallery code card: numbered steps with pictures, the code box last, Copy copies the word", function () {
+    return withFrame("/index.html?mock=code#gallery", function (f) {
+      var copied = [];
+      var fail = false;
+      return waitFor(function () { return $(f, '#gallery-body [data-g="code-input"]'); }, "code box", 8000).then(function () {
+        var steps = doc(f).querySelectorAll('#gallery-body .code-steps > li');
+        eq(steps.length, C().steps.length + 1, "one item per step, then the code box");
+        ok(steps[steps.length - 1].querySelector('[data-g="code-input"]'), "the code box is the last step");
+        C().steps.forEach(function (step, i) {
+          var img = steps[i].querySelector("img");
+          eq(img && img.getAttribute("src"), step.image, "picture of step " + (i + 1));
+          eq(img.getAttribute("alt"), step.alt);
+          ok(steps[i].textContent.indexOf("{") === -1, "no {copy} / {example} left in the words");
+          if (step.example) eq(steps[i].querySelector("em").textContent, step.example, "the example in italics");
+        });
+        ok(!/Ask the family/.test($(f, "#gallery-body").textContent), "the old line is gone");
+        // The copy button: a stand-in clipboard, so the test doesn't touch the PC's own.
+        Object.defineProperty(f.contentWindow.navigator, "clipboard", { configurable: true, value: {
+          writeText: function (t) { copied.push(t); return fail ? f.contentWindow.Promise.reject(new Error("no")) : f.contentWindow.Promise.resolve(); },
+        } });
+        var chip = $(f, '#gallery-body button[data-g="copy-word"]');
+        ok(chip, "the copy word is a button");
+        ok(chip.textContent.indexOf(C().copy) !== -1, "says Copy");
+        chip.click();
+        return waitFor(function () { return chip.textContent.indexOf(C().copied) !== -1; }, "Copied", 2000).then(function () {
+          eq(copied.join(","), C().steps[1].copy, "copied the word");
+          return waitFor(function () { return chip.textContent.indexOf(C().copied) === -1; }, "back to Copy", self.SITE_CONFIG.gallery.copiedMs + 2000);
+        }).then(function () {
+          fail = true;
+          chip.click();
+          return new Promise(function (r) { setTimeout(r, 300); });
+        }).then(function () {
+          ok(chip.textContent.indexOf(C().copied) === -1, "a refused copy doesn't say Copied");
+          ok(chip.textContent.indexOf(C().steps[1].copy) !== -1, "the word is still there");
+        });
+      });
+    });
+  }, { timeoutMs: 16000 });
+
   test("gallery code: too many tries", function () {
     return withFrame("about:blank", function (f) {
       localStorage.setItem("gallery-code", "000000");

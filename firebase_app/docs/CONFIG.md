@@ -66,6 +66,7 @@ Setting it up (Drive, Apps Script, Google sign-in): [GALLERY_SETUP.md](GALLERY_S
 | `earlyListDelayMs` | The site asks for the Gallery's first photos quietly in the background this long (ms) after it has finished opening, so they are often there before the Gallery is tapped. Only when the Gallery is shown on Home; one request, nothing on screen changes, a failure is ignored (the Gallery then asks itself). `0` = don't ask early. |
 | `earlyListMaxAgeMs` | An early answer older than this (ms) is not used; the Gallery asks again instead. |
 | `codeDigits` | The gallery code (`GALLERY_KEY`) is this many digits (`6`): the box shows the number keypad and keeps only digits; it is typed as dots with an eye button on the right to show it, and sent when **Open** is tapped. `0` = any text. Once a phone has been asked for the code, it is asked straight away the next time the Gallery is opened (the quiet early request from Home also finds this out, and forgets it if `GALLERY_KEY` is removed). |
+| `copiedMs` | How long (ms) the gallery code card's copy button says "Copied" after a tap. |
 | `privacyUrl` | The privacy page (`privacy.html`), linked from the sign-in card on Photos by me and from the Ready-to-share panel (under Google's button). Its words: [`text.privacy`](#textprivacy-privacy-page). |
 | `privacyContactsUrl` | Where the privacy page's "Contact the family" buttons go (`./#contacts` = the Contacts screen). |
 
@@ -194,7 +195,9 @@ Placeholders in `{braces}` are filled in by the site; keep them.
 | `errors.rate_limited` | … too many uploads from one phone in an hour |
 | `errors.signin_failed` | … Google sign-in didn't work |
 | `errors.key` / `errors.tries` | … the gallery code was refused / too many wrong codes (the code box then shows instead) |
-| `code.*` | The gallery code box, shown only when `GALLERY_KEY` is set in the Apps Script: `title`, `body`, `label`, `open`, and `wrong` / `tries` (shown when a code was refused / too many wrong ones) |
+| `code.*` | The gallery code card, shown only when `GALLERY_KEY` is set in the Apps Script: `title`, then numbered `steps` telling guests where to find the code, then the code box as the last step (its words: `label`; button: `open`). `wrong` / `tries` show when a code was refused / too many wrong ones |
+| `code.steps` | One entry per step: `text`, and optionally a picture under it: `image` (path, e.g. `assets/code-step-1.jpg`), `width` / `height` (the file's size in pixels, so the card doesn't jump while it loads) and `alt` (what the picture shows, read out by screen readers); pictures are shown at three quarters of the card's width, centred. `{copy}` in `text` becomes a small button holding the word in `copy` (e.g. `wedappcode`); tapping it copies the word, so guests can paste it into WhatsApp's search. `{example}` becomes the words in `example` (e.g. `e.g. 123456`), in italics. Where a phone can't copy from a web page, the word is shown without the button. The pictures are WhatsApp screenshots shrunk to 1080 px wide (about 20 KB each); `[]` = no steps, just the code box |
+| `code.copy` / `code.copied` | The copy button's words, before / for a moment after tapping it (`gallery.copiedMs`) |
 
 ### text.privacy (privacy page)
 The words of `privacy.html`. Plain text only (no `{placeholders}`); the page needs no

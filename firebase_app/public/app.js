@@ -100,6 +100,8 @@
     download: '<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 15.5v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   };
 
   const SPRIG =
@@ -689,6 +691,8 @@
     showCodeCard();
   }
 
+  // The card: numbered steps (text.gallery.code.steps) telling where to find the code, then
+  // the code box as the last step.
   function showCodeCard() {
     const C = T.gallery.code;
     const digits = CFG.gallery.codeDigits;
@@ -706,11 +710,42 @@
     h("label", { for: "gallery-code" }, C.label),
     field,
     openButton);
+    // {copy} = the word on its copy button, {example} = the example, in italics.
+    const stepPiece = (step, part) =>
+      part === "{copy}" ? copyChip(step.copy) :
+      part === "{example}" ? (step.example ? h("em", { class: "code-example" }, step.example) : null) : part;
+    const steps = (C.steps || []).map((step) => h("li", { class: "code-step", "data-g": "code-step" },
+      h("p", null, String(step.text || "").split(/(\{copy\}|\{example\})/).map((part) => stepPiece(step, part))),
+      step.image && h("img", { src: step.image, alt: step.alt || "", width: step.width, height: step.height,
+        decoding: "async" })));
     galleryCard(
       h("h3", { "data-g": "state" }, C.title),
-      h("p", null, C.body),
-      form,
+      h("ol", { class: "code-steps" }, steps, h("li", { class: "code-step" }, form)),
       codeMessage && h("p", { class: "code-message", role: "alert", "data-g": "code-message" }, codeMessage));
+    $("gallery-body").firstElementChild.classList.add("code-card");
+  }
+
+  // The word to type (e.g. in WhatsApp's search), on a button that copies it. Where the
+  // phone can't copy from a web page, just the word, so it can still be read and typed.
+  function copyChip(word) {
+    const text = String(word || "");
+    if (!text) return null;
+    const canCopy = () => !!(navigator.clipboard && typeof navigator.clipboard.writeText === "function");
+    if (!canCopy()) {
+      return h("span", { class: "copy-chip", "data-g": "copy-word" }, h("span", { class: "copy-word" }, text));
+    }
+    const C = T.gallery.code;
+    const label = h("span", { class: "copy-label", "aria-live": "polite" });
+    const showLabel = (done) => label.replaceChildren(icon(done ? "check" : "copy"), done ? C.copied : C.copy);
+    let timer = 0;
+    showLabel(false);
+    return h("button", { class: "copy-chip", type: "button", "data-g": "copy-word", onclick: () => {
+      Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => {
+        showLabel(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => showLabel(false), CFG.gallery.copiedMs);
+      }, () => { /* not allowed here: the word is still there to read and type */ });
+    } }, h("span", { class: "copy-word" }, text), label);
   }
 
   /* ---------- The Gallery's first photos, asked for early ---------- */

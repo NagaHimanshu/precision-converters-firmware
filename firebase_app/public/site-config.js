@@ -132,6 +132,7 @@ self.SITE_CONFIG = {
     // The gallery code (GALLERY_KEY) is this many digits: number keypad, digits only.
     // 0 = any text.
     codeDigits: 6,
+    copiedMs: 2000,                // how long the gallery code card's copy button says "Copied"
     privacyUrl: "privacy.html",    // the privacy page (linked from the sign-in card and the Ready-to-share panel)
     privacyContactsUrl: "./#contacts",  // where the privacy page's "Contact the family" goes
   },
@@ -330,10 +331,26 @@ self.SITE_CONFIG = {
       },
 
       // Asked for when the Gallery needs a code (only when GALLERY_KEY is set in Apps Script).
+      // The card shows numbered steps; the code box itself is the last step (its words: label).
+      // Each step: text, and optionally a picture under it (image = path, width / height = the
+      // file's size in pixels, alt = what it shows, read out by screen readers). {copy} in the
+      // text becomes a small button holding the copy word: tapping it copies that word.
+      // {example} in the text becomes the example, in italics.
       code: {
         title: "Enter the gallery code",
-        body: "Ask the family for the code.",
-        label: "Gallery code",
+        steps: [
+          { text: "Open WhatsApp.",
+            image: "assets/code-step-1.jpg", width: 1080, height: 368,
+            alt: "WhatsApp's main screen, with the search bar at the top" },
+          { text: "In the search bar, type {copy} and find the 6-digit code shared with you, {example}.",
+            copy: "wedappcode",
+            example: "e.g. 123456",
+            image: "assets/code-step-2.jpg", width: 1080, height: 377,
+            alt: "WhatsApp search for wedappcode, finding the message “wedappcode: 123456”" },
+        ],
+        copy: "Copy",          // on the copy button, next to the word
+        copied: "Copied",      // shown on it for a moment after tapping
+        label: "Enter the code here",
         open: "Open",
         wrong: "That code didn't work. Please check it and try again.",
         tries: "Too many wrong codes. Please try again in an hour.",
