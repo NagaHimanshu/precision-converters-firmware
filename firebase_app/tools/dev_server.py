@@ -8,6 +8,7 @@
   /apps-script/*    apps-script/ (.gs served as JavaScript)
   POST /sheet-api   the Apps Script `sheet` request, answered from tests/sheet/{tab}.csv (tools/mock_sheet.py)
   POST /mock-api, GET /mock-api/img/{id}   tools/mock_gallery.py
+  POST /docs-api    the Apps Script Documents requests (tools/mock_docs.py)
   GET /gallery/gallery.js  page switches: break=load (404), break=mount (mount throws),
                     break=once&k=KEY (404 the first time for that KEY), break=show (the
                     page's first show() throws, after the real one ran)
@@ -35,6 +36,7 @@ PUBLIC = os.path.join(ROOT, "public")
 TESTS = os.path.join(ROOT, "tests")
 APPS_SCRIPT = os.path.join(ROOT, "apps-script")
 
+import mock_docs  # noqa: E402
 import mock_gallery  # noqa: E402
 import mock_sheet  # noqa: E402
 
@@ -161,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.mock(lambda: mock_gallery.handle_api(self.query(), body, self.headers))
         if path == "/sheet-api":
             return self.mock(lambda: mock_sheet.handle_sheet(self.query(), body))
+        if path == "/docs-api":
+            return self.mock(lambda: mock_docs.handle_docs(self.query(), body))
         if path == "/tests/result":
             RESULTS.put(body.decode("utf-8", "replace"))
             return self.send(204, {}, b"")

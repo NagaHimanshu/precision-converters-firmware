@@ -72,6 +72,9 @@ self.SITE_CONFIG = {
       city: "city",
       tagline: "tagline",
       galleryUploads: "gallery_uploads",   // "no" pauses guest uploads; blank = open
+      // The Documents screen's categories (admin only), comma-separated, e.g.
+      // "Event management, Food, Bills, Accommodation". Blank = documents.categories below.
+      docCategories: "doc_categories",
     },
 
     // Keys in the Settings tab that show or hide a section: value "yes" or "no".
@@ -150,6 +153,23 @@ self.SITE_CONFIG = {
     privacyContactsUrl: "./#contacts",  // where the privacy page's "Contact the family" goes
   },
 
+  /* ---------- Documents (admin only) ---------- */
+  // Files kept in the wedding account's Drive folder App Documents (apps-script/Config.gs
+  // DOCS_FOLDER_ID). They are never shared: every list, upload and download goes through the
+  // Apps Script with the admin key, so only admin mode shows the screen.
+  documents: {
+    endpoint: BACKEND_URL,         // the Apps Script web app (same as the Sheet's)
+    maxUploadBytes: 20971520,      // largest file (20 MB); keep the same as DOCS_MAX_BYTES in Config.gs
+    maxFilesPerUpload: 10,         // files chosen in one go
+    requestTimeoutMs: 20000,       // give up on the list, a category change or a delete after this long
+    uploadTimeoutMs: 330000,       // give up on sending one file after this long (Apps Script stops at 6 minutes)
+    downloadTimeoutMs: 180000,     // give up on fetching one file after this long
+    // Used when the Settings tab has no doc_categories. Categories found on files (typed in
+    // Drive, or removed from the list later) are shown too.
+    categories: ["Event management", "Food", "Bills", "Accommodation"],
+    toastMs: 3000,                 // how long "Saved to Downloads" etc. stay on screen
+  },
+
   /* ---------- Locale ---------- */
   locale: "en-IN",                 // date formatting, e.g. "Friday, 11 December"
   whatsappCountryCode: "91",       // added to 10-digit phone numbers for WhatsApp/calls
@@ -203,7 +223,7 @@ self.SITE_CONFIG = {
     // The admin key (ADMIN_KEY) is this many digits: the box shows the number keypad and
     // keeps only digits. 0 = any text.
     keyDigits: 6,
-    sections: ["stay"],            // only the admin sees these, whatever show_stay etc. say
+    sections: ["stay", "documents"],   // only the admin sees these, whatever show_stay etc. say
   },
 
   /* ---------- Stay (admin only): nights and budget ---------- */
@@ -237,6 +257,7 @@ self.SITE_CONFIG = {
       stay: "Stay",
       venues: "Locations",
       gallery: "Gallery",
+      documents: "Documents",
     },
     contactsStrip: "Need help? Call us",
 
@@ -246,6 +267,7 @@ self.SITE_CONFIG = {
       venues: "Locations",
       gallery: "Gallery",
       contacts: "Contacts",
+      documents: "Documents",
     },
     back: "Back",
 
@@ -473,6 +495,72 @@ self.SITE_CONFIG = {
           contact: true,
         },
       ],
+    },
+
+    // The Documents screen (admin only).
+    documents: {
+      add: "Add documents",          // the big button at the top (a + is added by the site)
+      panelTitle: "Add documents",
+      chooseFiles: "Choose files",
+      takePhoto: "Take photo",       // opens the phone's camera
+      remove: "Don't add this file", // read aloud for the × on a chosen file
+      categories: "Categories",
+      categoriesHint: "Optional. Tick all that fit.",
+      addedBy: "Added by {name}",
+      changeName: "Change",
+      nameLabel: "Your name",
+      nameHint: "Shown on the documents you add. We'll remember it on this phone.",
+      upload: "Upload",
+      uploadMany: "Upload {count} files",
+      cancel: "Cancel",
+      close: "Close",
+      waiting: "Waiting",
+      uploading: "Uploading…",
+      uploaded: "Added ✓",
+      uploadFailed: "Couldn't upload",
+      retry: "Try again",
+      tooLarge: "Too large (over {max})",
+      tooMany: "Only {max} files at a time: the first {max} are kept.",
+      allDone: "Done",
+      all: "All",                    // the first filter chip
+      none: "No category",           // the chip and tag for files without one
+      count: "{count} documents",
+      countOne: "1 document",
+      empty: "No documents yet. Tap “Add documents” to add the first one.",
+      emptyFilter: "No documents in this category.",
+      loading: "Loading documents…",
+      by: "By {name}",
+      today: "Today, {time}",
+      yesterday: "Yesterday, {time}",
+      dayTime: "{date}, {time}",
+      kinds: { pdf: "PDF", image: "Picture", file: "File" },   // read aloud for the file's icon
+      view: "View",
+      download: "Download",
+      share: "Share",
+      shareAgain: "Tap again to share",   // when the phone needs a fresh tap after fetching the file
+      delete: "Delete",
+      saveCategories: "Save categories",
+      categoriesSaved: "Categories saved",
+      getting: "Getting the file…",
+      saved: "Saved to Downloads",
+      confirmTitle: "Delete “{name}”?",
+      confirmBody: "It goes to the Google Drive trash, where it can be brought back for 30 days.",
+      confirmDelete: "Delete",
+      confirmKeep: "Keep",
+      deleted: "Deleted",
+      offTitle: "Documents aren't set up yet",
+      offBody: "Paste the App Documents folder's link into the Apps Script's Config.gs (DOCS_FOLDER_ID), then publish a new version.",
+      tryAgain: "Try again",
+      errors: {
+        offline: "You seem to be offline. Please check your internet and try again.",
+        admin_locked: "Too many wrong admin keys. Please try again in an hour.",
+        too_large: "This file is too large for the app (over {max}). Open it in Google Drive instead.",
+        full: "Google Drive is full, so new documents can't be added.",
+        busy: "Google Drive is busy. Please try again in a moment.",
+        not_found: "This document isn't there any more.",
+        invalid: "This file couldn't be sent. Please try another one.",
+        unavailable: "Documents aren't available right now. Please try again in a little while.",
+      },
     },
 
     contacts: {

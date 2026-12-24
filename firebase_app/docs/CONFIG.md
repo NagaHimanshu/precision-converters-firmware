@@ -99,13 +99,31 @@ Currently `stay` and `gallery` default to hidden.
 Admin mode: tap the countdown on the home screen `taps` times (5) within `tapWindowMs`
 (3000), then type the admin key (`ADMIN_KEY` in the Apps Script's Script properties, never
 in this file). `keyDigits` (`6`): the key is that many digits — number keypad, typed as dots
-with an eye button on the right to show it, sent when **Open** is tapped; `0` = any text. `sections` (`["stay"]`) are the sections only the admin sees, whatever the
+with an eye button on the right to show it, sent when **Open** is tapped; `0` = any text. `sections` (`["stay", "documents"]`) are the sections only the admin sees, whatever the
 Settings tab says. Which rows, columns and tabs only the admin receives is decided by the
 Apps Script (`ADMIN_TABS`, `ADMIN_ROW_COLUMN`, `ADMIN_COLUMN_PREFIX` below), so guests'
 phones never get them. The Program columns are `columns.program.adminOnly` (`admin_only`)
 and `columns.program.adminNote` (`admin_note`).
 The admin's phone keeps its copy of the Sheet apart from the guest's copy (saved before
 admin mode began), so **Exit** shows the guest view at once, then refreshes it.
+
+## documents
+The admin-only Documents screen (`public/documents.js`; Drive folder and limits in
+`Config.gs`, see [GALLERY_SETUP.md → Documents](GALLERY_SETUP.md#documents-admin-only)).
+| Setting | Meaning |
+|---|---|
+| `endpoint` | The Apps Script web app (`BACKEND_URL`, the same as the Sheet's). |
+| `maxUploadBytes` | Largest file, `20971520` (20 MB). Keep it the same as `DOCS_MAX_BYTES` in `Config.gs`: bigger files can't travel through Apps Script. Checked on the phone before sending. |
+| `maxFilesPerUpload` | Files chosen in one go (`10`). They are sent one after another. |
+| `requestTimeoutMs` / `uploadTimeoutMs` / `downloadTimeoutMs` | Give up on the list or a change (`20000`), on sending one file (`330000`, 5½ minutes: Apps Script stops at 6), on fetching one file (`180000`). |
+| `categories` | The tick boxes when the Settings tab has no `doc_categories`: `["Event management", "Food", "Bills", "Accommodation"]`. |
+| `toastMs` | How long "Saved to Downloads", "Categories saved" and "Deleted" stay on screen (`3000`). |
+
+`sheet.settingKeys.docCategories` (`doc_categories`) is the Settings key of the list; the
+screen's words are in `text.documents` (and `text.tiles.documents` / `text.titles.documents`).
+Pictures (JPEG, PNG, GIF, WebP) open inside the app with **View**; PDFs and other files are
+saved with **Download** and opened by the phone (its PDF viewer, Files, Drive…). **Share**
+appears only where the phone can share that kind of file (most phones: PDFs and pictures).
 
 ## stay
 For the admin-only Stay screen's nights and budget (see
@@ -271,6 +289,11 @@ Deploy → Manage deployments → Edit → **New version**
 | `SYNC_MINUTES` | `15` | How often photos trashed or restored in Drive leave / come back to the site. Only 1, 5, 10, 15 or 30 (anything else means 15). Lower = more of Google's daily timer allowance (about 90 minutes a day on a free account). Run `setup` again after changing it. |
 | `SYNC_MAX_SECONDS` | `240` | Longest the sync may spend listing the photos folder; if Drive is slower, nothing changes and the next run tries again. |
 | `LOCK_WAIT_MS` | `10000` | How long a change (heart, upload, delete) waits for another one to finish before answering "busy" (the phone then tries again). |
+| `DOCS_FOLDER_ID` | blank | The Documents folder (`Rishika Marriage/App Documents`): its Drive link or bare ID. Blank = the Documents screen says "not set up yet". Keep its sharing **Restricted** ([GALLERY_SETUP.md → Documents](GALLERY_SETUP.md#documents-admin-only)). |
+| `DOCS_MAX_BYTES` | `20971520` (20 MB) | Largest document accepted (also: largest file put in by hand that the app will open). Same as `documents.maxUploadBytes`. |
+| `DOCS_NAME_MAX_LENGTH` / `DOCS_MAX_CATEGORIES` | `120` / `20` | Longest file name kept; most categories on one file. |
+| `DOCS_LIST_CACHE_SECONDS` | `60` | How long the folder's list is remembered. Changes made in the app show at once; files added, renamed or trashed directly in Drive show within this long. |
+| `DOCS_CATEGORIES_LABEL` / `DOCS_BY_LABEL` | `Categories:` / `Added by:` | The two lines written into each file's Drive description. |
 
 ## Not in this file
 - **App name under the home-screen icon** — `public/manifest.webmanifest` (`name`, `short_name`). Browsers read that file directly, so it can't come from here.

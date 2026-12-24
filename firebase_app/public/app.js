@@ -103,6 +103,11 @@
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chevron: '<path d="M6 9.5l6 6 6-6"/>',
+    documents: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
   };
 
   const SPRIG =
@@ -363,7 +368,7 @@
       cd.hidden = false;
     } else cd.hidden = true;
 
-    const tiles = ["program", "stay", "venues", "gallery"].filter(isVisible);
+    const tiles = ["program", "stay", "venues", "gallery", "documents"].filter(isVisible);
     $("home-tiles").replaceChildren(
       ...tiles.map((name) => h("a", { class: "tile", href: "#" + name }, icon(name), T.tiles[name]))
     );
@@ -1115,6 +1120,50 @@
     }
   }
 
+  /* ---------- Documents (admin only; public/documents.js) ---------- */
+
+  let docsView = null;   // the mounted screen, while admin mode is on
+
+  // The name shown on documents this phone adds: the Gallery's (Google name, else typed).
+  function googleName() {
+    try {
+      const account = JSON.parse(storageGet("gallery-account") || "null");
+      if (account && typeof account.name === "string" && account.name) return account.name;
+    } catch (e) { /* not ours: use the typed name */ }
+    return "";
+  }
+
+  function uploaderName() {
+    return googleName() || storageGet("gallery-name") || "";
+  }
+
+  function renderDocuments() {
+    if (!isVisible("documents")) return stopDocuments();
+    if (docsView) return docsView.update();
+    if (!self.WeddingDocs) {
+      return $("documents-body").replaceChildren(h("p", { class: "message" }, T.documents.errors.unavailable));
+    }
+    docsView = self.WeddingDocs.mount($("documents-body"), {
+      cfg: CFG, text: T.documents, h, icon, fill, locale: CFG.locale,
+      adminKey: () => adminKey,
+      onRefused: () => { if (isAdmin()) endAdmin(T.admin.ended); },
+      categoriesText: () => (model ? model.info.docCategories : ""),
+      name: uploaderName,
+      nameIsGoogle: () => !!googleName(),
+      setName: (s) => storageSet("gallery-name", s),
+      storageGet, storageSet, storageRemove,
+    });
+    if (currentRoute() === "documents") docsView.show();
+  }
+
+  function stopDocuments() {
+    const old = docsView;
+    docsView = null;
+    storageRemove(self.WeddingDocs ? self.WeddingDocs.SAVED_KEY : "docs-list");
+    if (old) old.destroy();
+    $("documents-body").replaceChildren();
+  }
+
   /* ---------- Contacts ---------- */
 
   // Returns digits with country code, e.g. "919876543210".
@@ -1200,6 +1249,7 @@
     adminKey = "";
     storageRemove(ADMIN_KEY_STORE);
     storageRemove(ADMIN_CACHE_KEY);
+    stopDocuments();
     if (!loadCached()) {
       model = buildModel({});
       showStatus(T.status.loading);
@@ -1276,6 +1326,7 @@
     renderVenues();
     renderGallery();
     renderContacts();
+    renderDocuments();
     askEarly();
     // A section was just shown or hidden while its screen is the current one.
     const route = currentRoute();
@@ -1321,6 +1372,10 @@
     if (route === "program" && model) scrollProgramToNow();
     if (route === "gallery" && found && model) renderGallery();
     callGallery((g) => (route === "gallery" && found ? g.show() : g.hide()));
+    if (docsView) {
+      if (route === "documents" && found) docsView.show();
+      else docsView.hide();
+    }
     updateInstallHint();
   }
 

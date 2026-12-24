@@ -1,6 +1,6 @@
 // Appended to site-config.js by tools/dev_server.py (dev only; never deployed).
 // Page query switches: mock=<mode> (default "ok"), fresh=1, sheet=paused|hidden, break=load,
-// gis=broken (read by tests/fake-gis.js), noclient=1, early=<ms>. The dev server itself also reads
+// gis=broken (read by tests/fake-gis.js), noclient=1, early=<ms>, docs=<mode>, docsmax=<bytes>. The dev server itself also reads
 // break=load|mount|once|show (see tools/dev_server.py).
 (function () {
   "use strict";
@@ -19,6 +19,12 @@
   var sheet = q.get("sheet");
   // The Sheet request goes to the stand-in (tools/mock_sheet.py), which reads tests/sheet/.
   C.sheet.endpoint = sheet === "paused" || sheet === "hidden" || sheet === "stayon" ? "/sheet-api?sheet=" + sheet : "/sheet-api";
+  // Documents: the stand-in (tools/mock_docs.py); docs=<mode> picks its mode (ok, empty, off,
+  // down, slow, small); docsmax=<bytes> lowers the screen's own size limit.
+  if (C.documents) {
+    C.documents.endpoint = "/docs-api?mode=" + encodeURIComponent(q.get("docs") || "ok");
+    if (q.get("docsmax") !== null) C.documents.maxUploadBytes = Number(q.get("docsmax"));
+  }
   if (C.gallery) {
     // mock=none: no backend configured (Gallery shows "coming soon").
     C.gallery.endpoint = mock === "none" ? "" : "/mock-api?mode=" + encodeURIComponent(mock);

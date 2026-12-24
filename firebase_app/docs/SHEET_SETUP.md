@@ -63,6 +63,12 @@ ignored, so you can add your own notes columns.
 | city | Hyderabad |
 | tagline | Together with our families, we invite you to celebrate with us |
 | show_stay | no |
+| doc_categories | Event management, Food, Bills, Accommodation |
+
+`doc_categories` (optional) is the list of tick boxes on the admin-only **Documents**
+screen, separated by commas, in the order shown. Blank or missing = the list in
+`site-config.js` (`documents.categories`). Renaming or removing one later doesn't touch the
+files: a category still on a file keeps showing (after the list).
 
 The `show_…` rows are optional — see [Showing or hiding sections](#showing-or-hiding-sections).
 
@@ -246,8 +252,9 @@ Admin mode lets you see the private parts on the site. Tap the countdown on the 
 screen ("10 days to go") **5 times quickly**. A box asks for the 6-digit **admin key** (number
 keypad, typed as dots; the eye button shows them; then tap **Open**). The taps alone do nothing; only the
 right key turns it on. While it is on, the home screen
-shows "🔒 Admin mode · Exit" at the bottom, the **Stay** tile appears (with times, nights
-and budget), and **Program**, **Locations** and **Contacts** show their `admin_only` rows
+shows "🔒 Admin mode · Exit" at the bottom, the **Stay** and **Documents** tiles appear (Stay
+with times, nights and budget; Documents with the family's files, see
+[GALLERY_SETUP.md → Documents](GALLERY_SETUP.md#documents-admin-only)), and **Program**, **Locations** and **Contacts** show their `admin_only` rows
 (marked "Admin only") and `admin_note` notes. The phone stays in admin mode
 until you tap **Exit**, which goes straight back to the guest view.
 

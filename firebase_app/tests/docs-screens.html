@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Documents screens</title>
+<style>
+  body { margin: 0; padding: 12px; background: #ddd; font: 14px sans-serif; }
+  .wall { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 4px; }
+  iframe { width: 390px; height: 800px; border: 1px solid #888; background: #fff; }
+</style>
+<script>
+  // Every phone here is in admin mode (the stand-in's key), with a name for "Added by".
+  localStorage.setItem("admin-key", "246810");
+  localStorage.setItem("gallery-name", "Naga");
+  localStorage.removeItem("docs-list");
+</script>
+</head>
+<body>
+<!-- The Documents screen against the stand-in (tools/mock_docs.py). Take a picture with:
+     MSYS_NO_PATHCONV=1 python tools/screenshot.py /tests/docs-screens.html out.png --width 1650 --height 1700 --wait 7000 -->
+<div class="wall">
+  <figure><figcaption>Home in admin mode</figcaption><iframe style="height:1150px" src="/index.html?sheet=stayon"></iframe></figure>
+  <figure><figcaption>Documents (Settings: Bills, Food, Decor)</figcaption><iframe src="/index.html?sheet=stayon#documents"></iframe></figure>
+  <figure><figcaption>Filter: Bills</figcaption><iframe data-chip="Bills" src="/index.html?sheet=stayon#documents"></iframe></figure>
+  <figure><figcaption>Add documents: 2 files picked, 1 too large</figcaption><iframe data-upload src="/index.html?docsmax=2000#documents"></iframe></figure>
+  <figure><figcaption>Details of a picture</figcaption><iframe data-open="doc-menu" src="/index.html#documents"></iframe></figure>
+  <figure><figcaption>Details of a PDF, Delete tapped</figcaption><iframe data-open="doc-hotel" data-delete src="/index.html#documents"></iframe></figure>
+  <figure><figcaption>Not set up (docs=off)</figcaption><iframe src="/index.html?docs=off#documents"></iframe></figure>
+  <figure><figcaption>Loading (docs=slow)</figcaption><iframe src="/index.html?docs=slow#documents"></iframe></figure>
+</div>
+<script>
+  function when(f, sel, fn) {
+    (function poll() {
+      var el = f.contentDocument && f.contentDocument.querySelector(sel);
+      if (el) fn(el); else setTimeout(poll, 100);
+    })();
+  }
+  document.querySelectorAll("iframe").forEach(function (f) {
+    f.addEventListener("load", function () {
+      if (f.dataset.chip) when(f, '[data-d="chip"][data-chip="' + f.dataset.chip + '"]', function (c) { c.click(); });
+      if (f.dataset.open) {
+        when(f, '[data-d="doc"][data-id="' + f.dataset.open + '"]', function (c) {
+          c.click();
+          if (f.dataset.delete !== undefined) when(f, '[data-d="delete"]', function (b) { b.click(); });
+        });
+      }
+      if (f.dataset.upload !== undefined) {
+        when(f, '[data-d="add"]', function (b) {
+          b.click();
+          var w = f.contentWindow;
+          var input = f.contentDocument.querySelector('[data-d="upload"] input[type=file][multiple]');
+          var dt = new w.DataTransfer();
+          dt.items.add(new w.File(["%PDF-1 small"], "Flower decoration quote.pdf", { type: "application/pdf" }));
+          dt.items.add(new w.File(["x".repeat(5000)], "Scanned hall agreement.pdf", { type: "application/pdf" }));
+          input.files = dt.files;
+          input.dispatchEvent(new w.Event("change"));
+          f.contentDocument.querySelectorAll('[data-d="cats"] input')[2].click();
+        });
+      }
+    });
+  });
+</script>
+</body>
+</html>

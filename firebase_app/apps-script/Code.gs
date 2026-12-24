@@ -59,6 +59,13 @@ const SYNC_FUNCTION = "syncDeletions";
 // Google account IDs are hashed as "g:" + ID (never kept as they are).
 const ACCOUNT_PREFIX = "g:";
 const HTTP_OK = 200;
+// Documents: the folder's list in the cache, and the "tab" name of its generation (see
+// readRows: every change made through the app gives the list a new one).
+const DOCS_LIST_KEY = "docs:list";
+const DOCS_GEN = "Docs";
+// Config.gs settings the Documents need (an older Config.gs without them = Documents off).
+const DOCS_SETTINGS = ["DOCS_FOLDER_ID", "DOCS_MAX_BYTES", "DOCS_NAME_MAX_LENGTH", "DOCS_MAX_CATEGORIES",
+  "DOCS_LIST_CACHE_SECONDS", "DOCS_CATEGORIES_LABEL", "DOCS_BY_LABEL"];
 
 // Things looked up once per request (Apps Script starts fresh for every request).
 const EXEC = { props: null, spreadsheet: null, wedding: null, dirty: {} };
@@ -87,6 +94,8 @@ function route(body) {
   if (!req) return fail("invalid");
   // The site's wedding data needs neither a phone code nor the gallery's setup().
   if (req.action === "sheet") return handleSheet(req);
+  // The Documents screen (admin only) needs the admin key, not a phone code or setup().
+  if (DOCS_ACTIONS.indexOf(req.action) >= 0) return handleDocs(req);
   const handler = handlerFor(req.action);
   if (!handler) return fail("invalid");
   const missing = missingSetup();
@@ -420,6 +429,170 @@ function photosFolder() {
 
 function timeZone() {
   return CONFIG.TIME_ZONE || Session.getScriptTimeZone();
+}
+
+/* ---------- documents (admin only) ---------- */
+
+// docs_list / docs_upload / docs_get / docs_update / docs_delete, each with the admin key
+// (`admin`). The files live in the Drive folder CONFIG.DOCS_FOLDER_ID and are never shared:
+// their bytes only ever travel inside these answers. A file's categories and who added it
+// are kept in its Drive description (docsDescriptionRead / docsDescriptionWrite), so files
+// dropped into the folder in Drive are listed too.
+function handleDocs(req) {
+  const admin = adminCheck(req.admin);
+  if (admin !== "yes") return fail(admin === "admin_locked" ? "admin_locked" : "admin");
+  const missing = DOCS_SETTINGS.filter((k) => CONFIG[k] === undefined);
+  if (missing.length) {
+    console.error("Documents are off: Config.gs has no " + missing.join(", ") + " (copy the Documents part of Config.gs).");
+    return fail("docs_off");
+  }
+  const id = folderIdFrom(CONFIG.DOCS_FOLDER_ID);
+  if (!id) return fail("docs_off");
+  let folder;
+  try {
+    folder = DriveApp.getFolderById(id);
+  } catch (err) {
+    console.error("Documents folder (CONFIG.DOCS_FOLDER_ID) can't be opened:", String(err));
+    return fail("unavailable");
+  }
+  const handlers = { docs_list: docsList, docs_upload: docsUpload, docs_get: docsGet, docs_update: docsUpdate, docs_delete: docsDelete };
+  try {
+    return handlers[req.action](req, folder);
+  } catch (err) {
+    const code = driveErrorCode(err && err.message);
+    if (!code) throw err;
+    console.warn("Documents: Drive refused (" + code + "):", String(err));
+    return fail(code);
+  }
+}
+
+// {} -> { docs: [{ id, name, mime, size, at, by, categories }] }, newest first: the files
+// directly in the folder (not in the trash). Remembered for DOCS_LIST_CACHE_SECONDS.
+function docsList(req, folder) {
+  const gen = rowsGen(DOCS_GEN);
+  const hit = cacheGetJson(DOCS_LIST_KEY, gen);
+  if (hit) return { ok: true, docs: hit };
+  const docs = [];
+  const it = folder.searchFiles(LIVE_FILES_QUERY);
+  while (it.hasNext()) {
+    const entry = docsEntry(docsFileFacts(it.next()), CONFIG.DOCS_CATEGORIES_LABEL, CONFIG.DOCS_BY_LABEL);
+    if (entry) docs.push(entry);
+  }
+  const sorted = docsSort(docs);
+  cachePutJson(DOCS_LIST_KEY, sorted, CONFIG.DOCS_LIST_CACHE_SECONDS, gen);
+  return { ok: true, docs: sorted };
+}
+
+// { name, mime, data (base64), categories, by } -> { doc }: the file, exactly as sent, in
+// the folder. Refused: no data ("invalid"), over DOCS_MAX_BYTES ("too_large"), Drive full.
+function docsUpload(req, folder) {
+  if (typeof req.data !== "string" || !req.data) return fail("invalid");
+  // base64 is 4 characters per 3 bytes: a much longer text is too large before decoding it.
+  if (req.data.length > Math.ceil(CONFIG.DOCS_MAX_BYTES / 3) * 4 + 4) return fail("too_large");
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(req.data);
+  } catch (err) {
+    return fail("invalid");
+  }
+  if (!bytes.length) return fail("invalid");
+  if (bytes.length > CONFIG.DOCS_MAX_BYTES) return fail("too_large");
+  const storage = storageNow();
+  const level = storageLevel(storage);
+  if (level === "stop") {
+    maybeWarnOwner(storage);
+    return fail("full");
+  }
+  if (level === "warn") maybeWarnOwner(storage);
+  const name = docsCleanFileName(req.name, CONFIG.DOCS_NAME_MAX_LENGTH);
+  const categories = docsCleanCategories(req.categories, CONFIG.DOCS_MAX_CATEGORIES);
+  const by = cleanName(req.by, CONFIG.NAME_MAX_LENGTH);
+  const file = folder.createFile(Utilities.newBlob(bytes, docsMime(req.mime), name));
+  try {
+    file.setDescription(docsDescriptionWrite([], categories, by, CONFIG.DOCS_CATEGORIES_LABEL, CONFIG.DOCS_BY_LABEL));
+  } catch (err) {
+    // Half done: don't leave a file without its categories behind.
+    try {
+      file.setTrashed(true);
+    } catch (e) {
+      console.warn("Documents: could not trash " + file.getId() + ":", String(e));
+    }
+    throw err;
+  }
+  docsChanged();
+  return { ok: true, doc: docsEntry(docsFileFacts(file), CONFIG.DOCS_CATEGORIES_LABEL, CONFIG.DOCS_BY_LABEL) };
+}
+
+// { id } -> { name, mime, data (base64) }: one file of the folder (Google's own files as
+// PDF). A file elsewhere in Drive, or gone, is "not_found"; one over DOCS_MAX_BYTES (put
+// in by hand in Drive) is "too_large": it can only be opened in Drive.
+function docsGet(req, folder) {
+  const file = docsFileIn(folder, req.id);
+  if (!file) return fail("not_found");
+  const entry = docsEntry(docsFileFacts(file), CONFIG.DOCS_CATEGORIES_LABEL, CONFIG.DOCS_BY_LABEL);
+  if (!entry) return fail("not_found");
+  if (entry.size > CONFIG.DOCS_MAX_BYTES) return fail("too_large");
+  const blob = docsIsGoogleFile(file.getMimeType()) ? file.getAs(PDF_MIME) : file.getBlob();
+  return { ok: true, name: entry.name, mime: entry.mime, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// { id, categories } -> { doc }: the file's categories are now these (its other
+// description lines, and who added it, stay).
+function docsUpdate(req, folder) {
+  if (!Array.isArray(req.categories)) return fail("invalid");
+  const file = docsFileIn(folder, req.id);
+  if (!file) return fail("not_found");
+  const labels = [CONFIG.DOCS_CATEGORIES_LABEL, CONFIG.DOCS_BY_LABEL];
+  const d = docsDescriptionRead(file.getDescription() || "", labels[0], labels[1]);
+  const categories = docsCleanCategories(req.categories, CONFIG.DOCS_MAX_CATEGORIES);
+  file.setDescription(docsDescriptionWrite(d.other, categories, d.by, labels[0], labels[1]));
+  docsChanged();
+  return { ok: true, doc: docsEntry(docsFileFacts(file), labels[0], labels[1]) };
+}
+
+// { id } -> the file is in the Drive trash (30 days to get it back). Safe to repeat; a
+// file that isn't in the folder is left alone.
+function docsDelete(req, folder) {
+  if (typeof req.id !== "string" || !req.id) return fail("invalid");
+  const file = docsFileIn(folder, req.id);
+  if (file) {
+    file.setTrashed(true);
+    docsChanged();
+  }
+  return { ok: true };
+}
+
+// The file with this id if it is in the folder and not in the trash, else null.
+function docsFileIn(folder, id) {
+  if (typeof id !== "string" || !id) return null;
+  let file;
+  try {
+    file = DriveApp.getFileById(id);
+  } catch (err) {
+    if (driveNotFound(err && err.message)) return null;
+    throw err;
+  }
+  if (file.isTrashed()) return null;
+  const want = folder.getId();
+  const parents = file.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === want) return file;
+  }
+  return null;
+}
+
+// What docsEntry needs to know about a Drive file.
+function docsFileFacts(file) {
+  const created = file.getDateCreated();
+  return {
+    id: file.getId(), name: file.getName(), mime: file.getMimeType(), size: file.getSize(),
+    at: created ? created.getTime() : 0, description: file.getDescription() || "",
+  };
+}
+
+// A change made through the app: the remembered list is not used again.
+function docsChanged() {
+  cachePut(GEN_KEY + DOCS_GEN, Utilities.getUuid(), CACHE_MAX_SECONDS);
 }
 
 /* ---------- who is asking ---------- */
@@ -938,4 +1111,30 @@ function checkSheetAccess() {
     Logger.log(name + ": " + (sheet ? Math.max(0, sheet.getLastRow() - 1) + " data rows" : "TAB NOT FOUND (check the name)"));
   });
   Logger.log("Done. If every tab shows rows, the site can read the Sheet through this script.");
+}
+
+// Run this once from the editor after pasting the Documents folder's link into Config.gs
+// (DOCS_FOLDER_ID): it shows (View > Logs) whether the script can open the folder, how
+// many files are in it, and whether its sharing is still Restricted.
+function checkDocsFolder() {
+  const id = folderIdFrom(CONFIG.DOCS_FOLDER_ID);
+  if (!id) {
+    Logger.log("CONFIG.DOCS_FOLDER_ID is blank or not a folder link: paste the App Documents folder's link into Config.gs.");
+    return;
+  }
+  const folder = DriveApp.getFolderById(id);
+  let count = 0;
+  const it = folder.searchFiles(LIVE_FILES_QUERY);
+  while (it.hasNext()) {
+    it.next();
+    count++;
+  }
+  Logger.log("Folder \"" + folder.getName() + "\": " + count + " files.");
+  const access = folder.getSharingAccess();
+  if (access === DriveApp.Access.PRIVATE) {
+    Logger.log("Sharing: Restricted (good: only people added by email can open it in Drive).");
+  } else {
+    Logger.log("WARNING: sharing is " + access + ". In Drive, open the folder's Share box and set General access to Restricted, " +
+      "otherwise new documents can be opened by anyone with a link.");
+  }
 }

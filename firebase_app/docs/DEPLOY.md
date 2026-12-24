@@ -251,6 +251,38 @@ admin-mode update above first if it isn't live yet.
    - [ ] Admin mode → Contacts: private contacts marked "Admin only" with their notes
    - [ ] Check one room's nights and cost by hand
 
+## Rolling out Documents (24 Dec 2026 update)
+
+**Apps Script and website.** Do it in this order:
+
+1. **Drive folder:** make `Rishika Marriage/App Documents` in the wedding account's Drive and
+   check both folders' sharing says **Restricted**
+   ([GALLERY_SETUP.md → Documents](GALLERY_SETUP.md#documents-admin-only), steps 1–2).
+2. **Apps Script:** paste the new `Code.gs` and `Logic.gs`. In your `Config.gs`, add the
+   Documents part from `apps-script/Config.gs` (the lines from `DOCS_FOLDER_ID` to
+   `DOCS_BY_LABEL`, before the last `};`) and paste the folder's link into `DOCS_FOLDER_ID`.
+   Run `checkDocsFolder` (it should say "Sharing: Restricted"), then publish a **New
+   version** ([GALLERY_SETUP.md](GALLERY_SETUP.md#after-changing-any-gs-file-publish-a-new-version)).
+   Nothing changes for guests.
+3. **Sheet (optional):** Settings → `doc_categories` = your list, e.g.
+   `Event management, Food, Bills, Accommodation`.
+4. **Site:** beta (step 8), then live (step 9). On the beta check:
+   - [ ] Guest view: no Documents tile; `…/#documents` goes to Home
+   - [ ] Admin mode → **Documents** tile → the screen opens (an empty folder says "No documents yet")
+   - [ ] **Add documents** → **Choose files**: pick a PDF and a photo, tick two categories
+         → **Upload** → both show "Added ✓", then in the list under each ticked category
+   - [ ] **Take photo** opens the camera; the photo uploads
+   - [ ] A **15–20 MB PDF** uploads and downloads (the largest Apps Script takes; if it fails,
+         lower `maxUploadBytes` and `DOCS_MAX_BYTES` together, e.g. to 15 MB)
+   - [ ] In Drive, the files are in `App Documents` with "Categories: …" and "Added by: …" in
+         their description; a PDF you drop into `App Documents` in Drive shows in the app
+         within a minute
+   - [ ] Tap a document: **Download** (the phone saves it and can open it), **View** for a
+         photo, **Share** to WhatsApp; change its categories → **Save categories**;
+         **Delete** → it's in the Drive trash
+   - [ ] On an iPhone if you can: Download and Share
+   - [ ] **Exit** admin mode → no Documents tile
+
 ## Updating later
 
 | Change | What to do |
@@ -260,6 +292,8 @@ admin-mode update above first if it isn't live yet.
 | Labels, colours, gallery settings, features | Edit `site-config.js`, run `firebase deploy --only hosting` (for bigger changes, the beta first: step 8) |
 | Admin key / gallery code | Apps Script → Project Settings → Script properties → `ADMIN_KEY` / `GALLERY_KEY` → Save. Works at once ([GALLERY_SETUP.md](GALLERY_SETUP.md#admin-key-and-gallery-code)) |
 | Private Program rows / notes | Sheet → Program → `admin_only` = `yes` / `admin_note`. Done. |
+| Documents' categories | Sheet → Settings → `doc_categories` (comma-separated). Done. |
+| A document's categories | In the app (admin mode → Documents → tap it), or in Drive: the file's Description line `Categories: …`. |
 | Pause / reopen adding photos | Sheet → Settings → `gallery_uploads` = `no` / `yes`. Done (about 1–5 minutes). |
 | Hide / show the Gallery | Sheet → Settings → `show_gallery` = `no` / `yes`. Done. |
 | Remove a guest's photo | Drive photos folder → right-click → **Move to trash**. Gone within `SYNC_MINUTES` ([GALLERY_SETUP.md → Deleting photos](GALLERY_SETUP.md#deleting-photos)) |

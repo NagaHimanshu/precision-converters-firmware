@@ -17,8 +17,10 @@ const GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
 const OFF_PATTERN = /^(n|no|false|0|off|hide)$/i;
 // Cell values that switch something on (the same words as YES in public/app.js).
 const ON_PATTERN = /^(y|yes|true|1|on|show)$/i;
-// Actions that come without a phone code: they only read the wedding Sheet.
-const DEVICE_FREE_ACTIONS = ["sheet"];
+// The Documents screen's requests (admin only): no phone code, the admin key instead.
+const DOCS_ACTIONS = ["docs_list", "docs_upload", "docs_get", "docs_update", "docs_delete"];
+// Actions that come without a phone code: the wedding Sheet, and the Documents (admin key).
+const DEVICE_FREE_ACTIONS = ["sheet"].concat(DOCS_ACTIONS);
 // Minutes Apps Script allows for an every-N-minutes trigger, and the one used otherwise.
 const TRIGGER_MINUTES_ALLOWED = [1, 5, 10, 15, 30];
 const TRIGGER_MINUTES_FALLBACK = 15;
@@ -409,4 +411,122 @@ function fromCacheParts(head, parts) {
     text += p.slice(prefix.length);
   }
   return text;
+}
+
+/* ---------- documents (admin only) ---------- */
+
+// Longest category name kept; the name a file with a blank name gets; the type of a file
+// whose type is missing or odd.
+const DOCS_CATEGORY_MAX_LENGTH = 40;
+const DOCS_DEFAULT_NAME = "document";
+const DOCS_FALLBACK_MIME = "application/octet-stream";
+const DOCS_MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
+// Google's own files (Docs, Sheets, Slides, Drawings) have no bytes of their own: they are
+// listed and downloaded as PDF. Other Google kinds (forms, shortcuts, ...) are not listed.
+const GOOGLE_FILE_MIME = "application/vnd.google-apps.";
+const DOCS_GOOGLE_AS_PDF = ["document", "spreadsheet", "presentation", "drawing"];
+const PDF_MIME = "application/pdf";
+
+// The value after "label:" when `line` is that label's line (any capitals, spaces around
+// ignored), else null. "Categories:" and "categories :" are the same label.
+function docsLineValue(line, label) {
+  const i = line.indexOf(":");
+  if (i < 0) return null;
+  const want = String(label == null ? "" : label).replace(/:\s*$/, "").trim().toLowerCase();
+  return want !== "" && line.slice(0, i).trim().toLowerCase() === want ? line.slice(i + 1).trim() : null;
+}
+
+// A file's Drive description -> { categories, by, other }: the categories line (split on
+// commas), the "Added by" line, and every other non-blank line as it is (the owner may
+// type notes there in Drive; they are kept when the categories change).
+function docsDescriptionRead(text, catLabel, byLabel) {
+  const out = { categories: [], by: "", other: [] };
+  String(text == null ? "" : text).split(/\r?\n/).forEach((line) => {
+    const cats = docsLineValue(line, catLabel);
+    if (cats !== null) {
+      out.categories = docsCleanCategories(cats.split(","), Infinity);
+      return;
+    }
+    const by = docsLineValue(line, byLabel);
+    if (by !== null) {
+      out.by = by;
+      return;
+    }
+    if (line.trim()) out.other.push(line);
+  });
+  return out;
+}
+
+// The description to write: the other lines first, then "Categories: A, B" (none = no
+// line), then "Added by: name" (blank = no line).
+function docsDescriptionWrite(other, categories, by, catLabel, byLabel) {
+  const lines = (other || []).slice();
+  if (categories && categories.length) lines.push(catLabel + " " + categories.join(", "));
+  if (by) lines.push(byLabel + " " + by);
+  return lines.join("\n");
+}
+
+// Categories sent by the site (or read from Drive), made safe: strings only, trimmed,
+// commas out (they separate categories), each at most DOCS_CATEGORY_MAX_LENGTH, no
+// repeats (capitals don't matter; the first spelling wins), at most `max` of them.
+function docsCleanCategories(list, max) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const x of list) {
+    if (typeof x !== "string") continue;
+    const c = cleanName(x.replace(/,/g, " "), DOCS_CATEGORY_MAX_LENGTH);
+    if (!c || seen.has(c.toLowerCase())) continue;
+    seen.add(c.toLowerCase());
+    out.push(c);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// A file name as sent by the phone, made safe for Drive: control characters out, / and \
+// become -, at most `max` characters; blank = DOCS_DEFAULT_NAME.
+function docsCleanFileName(name, max) {
+  return cleanName(String(name == null ? "" : name).replace(/[\/\\]/g, "-"), max) || DOCS_DEFAULT_NAME;
+}
+
+// The file type sent by the phone if it looks like one ("application/pdf"), else
+// DOCS_FALLBACK_MIME.
+function docsMime(mime) {
+  const m = String(mime == null ? "" : mime).trim().toLowerCase();
+  return DOCS_MIME_PATTERN.test(m) ? m : DOCS_FALLBACK_MIME;
+}
+
+// Whether a Drive type is one of Google's own files, and which of those come as PDF.
+function docsIsGoogleFile(mime) {
+  return String(mime == null ? "" : mime).indexOf(GOOGLE_FILE_MIME) === 0;
+}
+
+function docsGoogleAsPdf(mime) {
+  return docsIsGoogleFile(mime) && DOCS_GOOGLE_AS_PDF.indexOf(String(mime).slice(GOOGLE_FILE_MIME.length)) >= 0;
+}
+
+// One Drive file's details { id, name, mime, size, at, description } -> what the site
+// lists: { id, name, mime, size, at, by, categories }. Google's own files are listed as
+// PDFs (size 0 = not known); kinds that can't be downloaded give null (not listed).
+function docsEntry(f, catLabel, byLabel) {
+  if (!f || !f.id) return null;
+  const google = docsIsGoogleFile(f.mime);
+  if (google && !docsGoogleAsPdf(f.mime)) return null;
+  const d = docsDescriptionRead(f.description, catLabel, byLabel);
+  const name = String(f.name == null ? "" : f.name) || DOCS_DEFAULT_NAME;
+  return {
+    id: String(f.id),
+    name: google && !/\.pdf$/i.test(name) ? name + ".pdf" : name,
+    mime: google ? PDF_MIME : docsMime(f.mime),
+    size: google ? 0 : Number(f.size) || 0,
+    at: Number(f.at) || 0,
+    by: d.by,
+    categories: d.categories,
+  };
+}
+
+// Listed documents, newest first (then by name), as a new list.
+function docsSort(docs) {
+  return (docs || []).slice().sort((a, b) => (b.at - a.at) || String(a.name).localeCompare(String(b.name)));
 }

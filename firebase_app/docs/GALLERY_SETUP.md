@@ -208,6 +208,60 @@ buttons anywhere (guests can still share photos).
 
 New origins can take from 5 minutes to a few hours to start working.
 
+## Documents (admin only)
+
+The **Documents** screen (seen only in admin mode) keeps the family's papers (bookings,
+bills, quotes, menus) in a Drive folder of the wedding account. The files are never
+shared: the phone asks this script with the admin key, and the script reads the file and
+sends it back. So nobody can open a document from a link, a forwarded message or a
+screenshot of the address.
+
+**Setting it up (once):**
+
+1. In the wedding account's Google Drive, make a folder `Rishika Marriage`, and inside it a
+   folder `App Documents`. (Not in a shared drive.)
+2. Open `App Documents` → **Share**: **General access** must say **Restricted**. Check the
+   parent folder `Rishika Marriage` too. You may add the admins **by email** (they can then
+   also browse it in their own Drive). Never set it to "Anyone with the link": every new
+   document would then open for anyone with its link.
+3. Copy `App Documents`'s address from the browser bar
+   (`https://drive.google.com/drive/folders/…`).
+4. In the Apps Script editor → `Config.gs` → paste it into `DOCS_FOLDER_ID` (between the
+   quotes). Check that all the `DOCS_…` lines are there (copy the Documents part of
+   `apps-script/Config.gs` if they aren't).
+5. Choose `checkDocsFolder` in the function list → **Run**. The log (View → Logs) should say
+   the folder's name, how many files it has and "Sharing: Restricted (good…)". A WARNING
+   line means step 2 isn't done.
+6. Publish a **New version** (below).
+7. Optional: in the Sheet's **Settings** tab add `doc_categories` with your list, e.g.
+   `Event management, Food, Bills, Accommodation`
+   ([SHEET_SETUP.md → Settings](SHEET_SETUP.md#settings-two-columns-key-value)).
+
+**How it works:**
+
+- Upload any file up to 20 MB (`DOCS_MAX_BYTES`), several at once, with one or more
+  categories. It is saved exactly as it is (not shrunk) with its own name. A big file on a
+  slow connection can take a few minutes. If one says "Couldn't upload" after a long wait,
+  look at the list first (it is refreshed by itself): it may have arrived anyway, and
+  **Try again** would add a second copy.
+- Each file's categories and who added it are written into its **Drive description**
+  (Drive → the file → ⋮ → File information → Details → Description), e.g.
+  ```
+  Categories: Accommodation, Bills
+  Added by: Naga
+  ```
+  You can edit that there too. Files you put into `App Documents` directly in Drive (from a
+  computer) show in the app within a minute, under "No category" until you give them one.
+- Google Docs / Sheets / Slides put in the folder are downloaded as PDF. Forms and
+  shortcuts aren't shown. Folders inside `App Documents` are ignored.
+- **Delete** in the app moves the file to the Drive **trash** (you can restore it there
+  for 30 days). Uploads count against the wedding account's Drive storage, like photos;
+  at `STORAGE_STOP_PERCENT` adding documents stops too.
+- Admin mode's rules apply: a wrong admin key is counted with the others
+  (`ADMIN_TRIES_PER_HOUR`); changing `ADMIN_KEY` ends admin mode on every phone, and
+  **Exit** removes the list from the phone. The files themselves are never kept on a phone
+  unless someone taps **Download**.
+
 ## After changing any .gs file: publish a new version
 
 The web app keeps using the version it was deployed with until you publish a new one:

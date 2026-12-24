@@ -105,4 +105,24 @@ var CONFIG = {
   // How long a change (heart, upload, delete) waits for another one to finish, in ms,
   // before answering "busy" (the site then tries again a little later).
   LOCK_WAIT_MS: 10000,
+
+  // ---------- Documents (admin only) ----------
+  // The Drive folder the Documents screen keeps its files in ("Rishika Marriage/App Documents"):
+  // paste its link or ID here. Blank = the screen says Documents are not set up yet. It must
+  // belong to this account (or be shared with it as Editor) and stay "Restricted" in Drive's
+  // Share box: files added to it get the folder's sharing.
+  DOCS_FOLDER_ID: "https://drive.google.com/drive/folders/1fi7YIt1WhQhu13kiBWd8SqO-Rk34VNea",
+  // Largest file the Documents screen accepts, in bytes (20 MB; the file travels inside the
+  // request, and Apps Script can't take much more). Keep documents.maxUploadBytes the same.
+  DOCS_MAX_BYTES: 20971520,
+  // Longest file name kept, and most categories on one file.
+  DOCS_NAME_MAX_LENGTH: 120,
+  DOCS_MAX_CATEGORIES: 20,
+  // Seconds the folder's list is remembered. Changes made in the app show at once; files
+  // added, renamed or deleted directly in Drive show within this long.
+  DOCS_LIST_CACHE_SECONDS: 60,
+  // The two lines kept in each file's Drive description (Drive > the file > File information
+  // > Description). They can be edited there too: "Categories: Bills, Food".
+  DOCS_CATEGORIES_LABEL: "Categories:",
+  DOCS_BY_LABEL: "Added by:",
 };
