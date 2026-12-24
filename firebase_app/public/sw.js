@@ -2,7 +2,7 @@
    Strategy: try the network first (so edits show up), fall back to the saved
    copy when offline or the network is too slow. Sheet data is cached by app.js. */
 
-const CACHE = "site-v11";
+const CACHE = "site-v13";
 const SHELL = [
   "./",
   "index.html",

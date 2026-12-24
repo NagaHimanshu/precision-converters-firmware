@@ -408,6 +408,157 @@
     });
   }, { timeoutMs: 20000 });
 
+  // Watches the Gallery's spot: true once the Gallery itself (its grid) has been put there.
+  function watchGrid(f) {
+    var seen = { grid: false };
+    var body = $(f, "#gallery-body");
+    var look = function () { if (body.querySelector('[data-g="grid"]')) seen.grid = true; };
+    var obs = new f.contentWindow.MutationObserver(look);
+    obs.observe(body, { childList: true, subtree: true });
+    seen.stop = function () { look(); obs.disconnect(); };
+    return seen;
+  }
+
+  test("gallery code: a wrong code never opens the Gallery, not even for a moment", function () {
+    return withFrame("about:blank", function (f) {
+      // A phone that saw photos before (its saved list would show at once).
+      localStorage.setItem("gallery-saved", JSON.stringify({ photos: [{ id: "old1", by: "A", at: 1, hearts: 0 }], total: 1 }));
+      localStorage.setItem("gallery-needs-code", "1");   // asked once before: the box comes first
+      f.src = "/index.html?mock=code#gallery";
+      var seen;
+      return waitFor(function () { return $(f, '#gallery-body [data-g="code-input"]'); }, "code box", 8000).then(function () {
+        seen = watchGrid(f);
+        $(f, '[data-g="code-input"]').value = "222222";
+        $(f, "#gallery-body .code-form button[type=submit]").click();
+        ok($(f, '#gallery-body [data-g="code-input"]'), "the code box stays while the code is checked");
+        return waitFor(function () {
+          var m = $(f, '[data-g="code-message"]');
+          return m && m.textContent === C().wrong;
+        }, "wrong code message", 8000);
+      }).then(function () {
+        seen.stop();
+        ok(!seen.grid, "the Gallery was never shown");
+        ok(!galleryFilesLoaded(f), "its files were not even loaded");
+        eq(localStorage.getItem("gallery-code"), null, "a wrong code is not kept");
+      }).then(function () { localStorage.removeItem("gallery-saved"); },
+        function (e) { localStorage.removeItem("gallery-saved"); throw e; });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("gallery code: a kept code that is no longer right (GALLERY_KEY changed) never opens the Gallery", function () {
+    return withFrame("about:blank", function (f) {
+      localStorage.setItem("gallery-saved", JSON.stringify({ photos: [{ id: "old1", by: "A", at: 1, hearts: 0 }], total: 1 }));
+      localStorage.setItem("gallery-needs-code", "1");
+      localStorage.setItem("gallery-code", "111111");
+      f.src = "/index.html?mock=code#gallery";
+      var seen;
+      return waitFor(function () { return $(f, "#gallery-body"); }, "page", 8000).then(function () {
+        seen = watchGrid(f);
+        return waitFor(function () {
+          var m = $(f, '[data-g="code-message"]');
+          return m && m.textContent === C().wrong && $(f, '[data-g="code-input"]');
+        }, "wrong code message", 8000);
+      }).then(function () {
+        seen.stop();
+        ok(!seen.grid, "the Gallery was never shown");
+        eq(localStorage.getItem("gallery-code"), null, "the old code is forgotten");
+      }).then(function () { localStorage.removeItem("gallery-saved"); },
+        function (e) { localStorage.removeItem("gallery-saved"); throw e; });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("gallery code: a kept right code opens the Gallery with one list request (the check is its first page)", function () {
+    return withFrame("about:blank", function (f) {
+      localStorage.setItem("gallery-code", "135790");
+      localStorage.setItem("gallery-needs-code", "1");
+      f.src = "/index.html?mock=code&early=0#gallery";
+      return waitFor(function () { return $(f, "#gallery-body [data-g=tile]"); }, "photos", 8000).then(function () {
+        var lists = f.contentWindow.performance.getEntriesByType("resource").filter(function (e) { return /mock-api\?mode=code$/.test(e.name); });
+        eq(lists.length, 1, "one request to the backend");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
+  test("gallery code: a busy backend is asked again, then the right code opens the Gallery", function () {
+    return withFrame("about:blank", function (f) {
+      localStorage.setItem("gallery-needs-code", "1");
+      f.src = "/index.html?mock=code&early=0#gallery";
+      var busy = 1;
+      return waitFor(function () { return $(f, '#gallery-body [data-g="code-input"]'); }, "code box", 8000).then(function () {
+        var w = f.contentWindow;
+        var realFetch = w.fetch;
+        w.fetch = function (url, init) {
+          if (busy > 0 && init && /"action":"list"/.test(String(init.body))) {
+            busy--;
+            return w.Promise.resolve(new w.Response(JSON.stringify({ ok: false, code: "busy" }), { status: 200 }));
+          }
+          return realFetch.apply(w, arguments);
+        };
+        $(f, '[data-g="code-input"]').value = "135790";
+        $(f, "#gallery-body .code-form button[type=submit]").click();
+        return waitFor(function () { return $(f, '#gallery-body [data-g="grid"]'); }, "grid", 10000);
+      }).then(function () {
+        eq(busy, 0, "the busy answer was given");
+        ok(!$(f, '[data-g="code-message"]'), "no complaint");
+      });
+    });
+  }, { timeoutMs: 16000 });
+
+  test("gallery code: can't be checked (offline): the box stays with the code typed, Gallery not opened", function () {
+    return withFrame("about:blank", function (f) {
+      var w;
+      localStorage.setItem("gallery-needs-code", "1");
+      f.src = "/index.html?mock=code#gallery";
+      return waitFor(function () { return $(f, '#gallery-body [data-g="code-input"]'); }, "code box", 8000).then(function () {
+        w = f.contentWindow;
+        var realFetch = w.fetch;
+        w.fetch = function () { return w.Promise.reject(new w.TypeError("Failed to fetch")); };
+        $(f, '[data-g="code-input"]').value = "135790";
+        var button = $(f, "#gallery-body .code-form button[type=submit]");
+        button.click();
+        ok(button.disabled, "Open can't be pressed twice while checking");
+        eq(button.textContent, C().checking, "says it is checking");
+        button.click();   // a second press does nothing
+        return waitFor(function () {
+          var m = $(f, '[data-g="code-message"]');
+          return m && m.textContent === C().failed;
+        }, "failed message", 8000).then(function () {
+          eq($(f, '[data-g="code-input"]').value, "135790", "the typed code stays");
+          ok(!button.disabled && button.textContent === C().open, "Open can be pressed again");
+          ok(!galleryFilesLoaded(f), "the Gallery was not opened");
+          eq(localStorage.getItem("gallery-code"), null, "an unchecked code is not kept");
+          w.fetch = realFetch;   // back online: Open again opens it
+          button.click();
+          return waitFor(function () { return $(f, '#gallery-body [data-g="grid"]'); }, "grid", 8000);
+        });
+      }).then(function () {
+        eq(localStorage.getItem("gallery-code"), "135790", "kept once it was right");
+        ok(!$(f, '[data-g="code-message"]'), "no message left");
+      });
+    });
+  }, { timeoutMs: 20000 });
+
+  test("gallery code: the right code's answer is the Gallery's first page (no second list request)", function () {
+    return withFrame("/index.html?mock=code&early=0#gallery", function (f) {
+      var lists = 0;
+      return waitFor(function () { return $(f, '#gallery-body [data-g="code-input"]'); }, "code box", 8000).then(function () {
+        var w = f.contentWindow;
+        var realFetch = w.fetch;
+        w.fetch = function (url, init) {
+          if (init && typeof init.body === "string" && /"action":"list"/.test(init.body)) lists++;
+          return realFetch.apply(w, arguments);
+        };
+        $(f, '[data-g="code-input"]').value = "135790";
+        $(f, "#gallery-body .code-form button[type=submit]").click();
+        return waitFor(function () { return $(f, "#gallery-body [data-g=tile]"); }, "photos", 8000);
+      }).then(function () {
+        return new Promise(function (r) { setTimeout(r, 500); });
+      }).then(function () {
+        eq(lists, 1, "one list request: the check");
+      });
+    });
+  }, { timeoutMs: 15000 });
+
   test("gallery code card: numbered steps with pictures, the code box last, Copy copies the word", function () {
     return withFrame("/index.html?mock=code#gallery", function (f) {
       var copied = [];

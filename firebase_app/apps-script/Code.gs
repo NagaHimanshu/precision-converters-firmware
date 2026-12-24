@@ -35,6 +35,10 @@ const UPLOADS_OPEN_KEY = "settings:uploadsOpen";
 const ADMIN_TRIES_KEY = "tries:admin";   // wrong admin keys this hour (all phones together)
 const CODE_TRIES_KEY = "tries:code:";    // + device hash: wrong gallery codes this hour
 const TRIES_SECONDS = 3600;              // how long wrong tries are counted
+const CODE_TRIES_ALL_KEY = "tries:code:all";   // wrong gallery codes this hour, all phones together
+const CODE_OK_KEY = "code:ok:";          // + device hash: the gallery code let this phone in lately
+const CODE_OK_SECONDS = 21600;           // how long "lately" is (6 hours, the cache's longest)
+const TRIES_LOCK_WAIT_MS = 3000;         // waiting for the lock to count a wrong try
 const STORAGE_KEY = "storage:numbers";   // JSON { used, limit } in bytes
 // What Drive's "storage full" error is remembered as: 100% used.
 const DRIVE_FULL = { used: 1, limit: 1 };
@@ -110,30 +114,68 @@ function route(body) {
 }
 
 // "" when the gallery may be used: no code is set (GALLERY_KEY blank) or the request's
-// code is one of them. Otherwise "key" (no code, or a wrong one), or "tries" when this
-// phone typed too many wrong codes this hour. A request with no code at all (a phone
-// that hasn't been given the code yet) is not counted as a wrong try.
+// code is one of them. Otherwise "key" (no code, or a wrong one), "tries" (too many wrong
+// codes this hour: from this phone, or from all phones together, see below) or "busy"
+// (a wrong code that couldn't be counted just now). A request with no code at all (a
+// phone that hasn't been given the code yet) is not counted as a wrong try.
+//
+// Against guessing: the phone code is made up by the phone, so someone guessing can send
+// a new one with every guess. Wrong codes are therefore also counted for all phones
+// together; past GALLERY_TRIES_ALL_PER_HOUR only phones the code already let in (in the
+// last CODE_OK_SECONDS) get in, every other phone is told "tries" whatever it sends, until
+// an hour passes with fewer wrong codes. Wrong codes are counted under the lock, so
+// guesses sent at the same moment all count.
 function galleryCodeRefusal(given, deviceHash) {
   const stored = prop(PROP_GALLERY_KEY);
   if (!stored.trim()) return "";
   const triesKey = CODE_TRIES_KEY + deviceHash;
-  const tries = Number(cacheGet(triesKey)) || 0;
-  if (tries >= CONFIG.GALLERY_TRIES_PER_HOUR) return "tries";
-  if (galleryCodeOk(given, stored)) return "";
-  if (keyText(given)) cachePut(triesKey, String(tries + 1), TRIES_SECONDS);
-  return "key";
+  if ((Number(cacheGet(triesKey)) || 0) >= CONFIG.GALLERY_TRIES_PER_HOUR) return "tries";
+  const okKey = CODE_OK_KEY + deviceHash;
+  const known = cacheGet(okKey) === "1";
+  const allCap = CONFIG.GALLERY_TRIES_ALL_PER_HOUR;   // missing (an older Config.gs) = no such cap
+  const tooMany = () => allCap > 0 && (Number(cacheGet(CODE_TRIES_ALL_KEY)) || 0) >= allCap;
+  if (!known && tooMany()) return "tries";
+  if (galleryCodeOk(given, stored)) {
+    if (!known) cachePut(okKey, "1", CODE_OK_SECONDS);
+    return "";
+  }
+  if (!keyText(given)) return "key";
+  return countWrongTry(() => {
+    const tries = Number(cacheGet(triesKey)) || 0;   // again, under the lock
+    if (tries >= CONFIG.GALLERY_TRIES_PER_HOUR || (!known && tooMany())) return "tries";
+    cachePut(triesKey, String(tries + 1), TRIES_SECONDS);
+    cachePut(CODE_TRIES_ALL_KEY, String((Number(cacheGet(CODE_TRIES_ALL_KEY)) || 0) + 1), TRIES_SECONDS);
+    return "key";
+  });
 }
 
 // The admin key sent with a Sheet request: "" (none sent: a guest), "yes" (right key),
-// "admin" (wrong key, or admin mode is off) or "admin_locked" (too many wrong keys this
-// hour, from any phone: even the right key waits for the hour to end).
+// "admin" (wrong key, or admin mode is off), "admin_locked" (too many wrong keys this
+// hour, from any phone: even the right key waits for the hour to end) or "busy" (a wrong
+// key that couldn't be counted just now).
 function adminCheck(given) {
   if (given === undefined || given === null || given === "") return "";
-  const tries = Number(cacheGet(ADMIN_TRIES_KEY)) || 0;
-  if (tries >= CONFIG.ADMIN_TRIES_PER_HOUR) return "admin_locked";
+  const locked = () => (Number(cacheGet(ADMIN_TRIES_KEY)) || 0) >= CONFIG.ADMIN_TRIES_PER_HOUR;
+  if (locked()) return "admin_locked";
   if (adminKeyOk(given, prop(PROP_ADMIN_KEY))) return "yes";
-  cachePut(ADMIN_TRIES_KEY, String(tries + 1), TRIES_SECONDS);
-  return "admin";
+  return countWrongTry(() => {
+    if (locked()) return "admin_locked";   // again, under the lock
+    cachePut(ADMIN_TRIES_KEY, String((Number(cacheGet(ADMIN_TRIES_KEY)) || 0) + 1), TRIES_SECONDS);
+    return "admin";
+  });
+}
+
+// Runs count() (reads and raises a wrong-tries counter, gives the answer) under the script
+// lock, so that guesses sent at the same moment can't all read the same count. Lock not
+// had in time = "busy": the guess is neither counted nor answered.
+function countWrongTry(count) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(TRIES_LOCK_WAIT_MS)) return "busy";
+  try {
+    return count();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handlerFor(action) {
@@ -160,7 +202,7 @@ function handleSheet(req) {
   const wanted = siteTabsWanted(req.tabs, CONFIG.SITE_TABS);
   if (!wanted) return fail("invalid");
   const admin = adminCheck(req.admin);
-  if (admin === "admin" || admin === "admin_locked") return fail(admin);
+  if (admin !== "" && admin !== "yes") return fail(admin);   // admin, admin_locked or busy
   const isAdmin = admin === "yes";
   const rules = {
     adminTabs: CONFIG.ADMIN_TABS || [],
@@ -440,7 +482,7 @@ function timeZone() {
 // dropped into the folder in Drive are listed too.
 function handleDocs(req) {
   const admin = adminCheck(req.admin);
-  if (admin !== "yes") return fail(admin === "admin_locked" ? "admin_locked" : "admin");
+  if (admin !== "yes") return fail(admin === "admin_locked" || admin === "busy" ? admin : "admin");
   const missing = DOCS_SETTINGS.filter((k) => CONFIG[k] === undefined);
   if (missing.length) {
     console.error("Documents are off: Config.gs has no " + missing.join(", ") + " (copy the Documents part of Config.gs).");

@@ -42,10 +42,10 @@ tools/
   dev_server.py      local server: the site + a stand-in Gallery backend + a test Sheet
   mock_gallery.py    the stand-in backend (used by dev_server.py)
   mock_docs.py       the stand-in for the Documents requests (admin key 246810)
-  run_tests.py       runs all tests in headless Chrome
+  run_tests.py       runs all tests (or the monkey test, --page) in headless Chrome
   screenshot.py      takes a picture of a page (default: the phone wall in tests/screens.html)
   make_icons.py      regenerates the app icons
-tests/               tests (*.test.js, run.html), test Sheet (sheet/*.csv), screens.html, docs-screens.html
+tests/               tests (*.test.js, run.html; monkey.html/.js), test Sheet (sheet/*.csv), screens.html, docs-screens.html
 docs/                setup guides (SHEET_SETUP, CONFIG, GALLERY_SETUP, DEPLOY)
 firebase.json, .firebaserc   Firebase Hosting settings
 ```
@@ -101,5 +101,12 @@ python -m http.server 8080 --directory public
 python tools/run_tests.py
 ```
 Runs every test in headless Chrome and ends with
-`RESULT pass=N fail=0`. `python tools/screenshot.py` saves `screenshot.png`: one
+`RESULT pass=N fail=0`.
+
+Monkey test (random taps, typing, uploads, Back, screen sizes, in every backend mode;
+checks after each step that nothing is broken; the same seed replays the same run):
+```
+python tools/run_tests.py --page "/tests/monkey.html?seed=7&steps=80" --wait 1800
+```
+Add `&only=guest-code,admin-ok` to run some scenarios only (names in `tests/monkey.js`). `python tools/screenshot.py` saves `screenshot.png`: one
 phone per Gallery state, for a quick look.

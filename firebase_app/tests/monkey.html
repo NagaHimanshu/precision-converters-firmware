@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Monkey test</title>
+</head>
+<body>
+<pre id="log"></pre>
+<!-- Random taps, typing, uploads, Back and screen sizes on the real site, checking after each
+     step that nothing is broken (see tests/monkey.js). Reproducible: same seed, same run.
+     python tools/run_tests.py --page "/tests/monkey.html?seed=7&steps=120" --wait 900 -->
+<script src="/site-config.js"></script>
+<script src="/tests/monkey.js"></script>
+</body>
+</html>

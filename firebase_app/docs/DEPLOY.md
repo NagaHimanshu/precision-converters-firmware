@@ -283,6 +283,24 @@ admin-mode update above first if it isn't live yet.
    - [ ] On an iPhone if you can: Download and Share
    - [ ] **Exit** admin mode → no Documents tile
 
+## Rolling out the gallery code check and guessing limits (25 Dec 2026 update)
+
+**Apps Script and website.**
+
+1. **Apps Script:** paste the new `Code.gs`. In your `Config.gs`, add the
+   `GALLERY_TRIES_ALL_PER_HOUR: 60,` line (with its comment) under `GALLERY_TRIES_PER_HOUR`.
+   Publish a **New version**. (Without that line the new code still works, just without the
+   all-phones limit.)
+2. **Site:** beta (step 8), then live (step 9). On the beta check (on a phone that has never
+   opened the Gallery, or after clearing the site's data):
+   - [ ] Gallery → type a **wrong** code → Open: the button says "Checking…", then "That code
+         didn't work…"; the Gallery never appears, not even for a moment
+   - [ ] The **right** code → the Gallery opens with its photos
+   - [ ] Airplane mode, type the code → "Couldn't check the code…", the code stays in the box;
+         airplane mode off → Open → it opens
+   - [ ] Contacts on the smallest phone you have: Call and WhatsApp buttons fit (they go one
+         under the other on very narrow screens)
+
 ## Updating later
 
 | Change | What to do |

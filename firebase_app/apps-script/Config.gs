@@ -42,6 +42,11 @@ var CONFIG = {
   // commas; capital letters don't matter). Blank or missing = no code needed.
   // Wrong codes allowed per phone per hour; after that the phone waits for the hour to end.
   GALLERY_TRIES_PER_HOUR: 10,
+  // Wrong codes allowed per hour from all phones together (someone guessing the code with
+  // a script makes up a new phone for every guess). After that, phones the code let in in
+  // the last 6 hours carry on; any other phone is told "too many wrong codes" until an
+  // hour passes with fewer. Raise it if many guests mistype at once.
+  GALLERY_TRIES_ALL_PER_HOUR: 60,
   // Settings key for the pause-uploads switch: "no" (or n/false/0/off/hide) pauses uploads.
   UPLOADS_KEY: "gallery_uploads",
   // Google sign-in OAuth client ID (the same value as gallery.googleClientId on the site).

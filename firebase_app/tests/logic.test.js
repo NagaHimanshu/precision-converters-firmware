@@ -60,7 +60,7 @@
   /* ---------- Logic.gs: documents ---------- */
 
   test("config.gs has the documents settings", function () {
-    eq(folderIdFrom(CONFIG.DOCS_FOLDER_ID), "1fi7Ylt1WhQhu13kiBWd8SqO-Rk34VNea", "the owner's App Documents folder");
+    eq(folderIdFrom(CONFIG.DOCS_FOLDER_ID), "1fi7YIt1WhQhu13kiBWd8SqO-Rk34VNea", "the owner's App Documents folder");
     eq(CONFIG.DOCS_MAX_BYTES, 20971520);
     eq(CONFIG.DOCS_MAX_BYTES, self.SITE_CONFIG.documents.maxUploadBytes, "same cap as the site");
     eq(CONFIG.DOCS_CATEGORIES_LABEL, "Categories:");
@@ -978,6 +978,77 @@
     eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "mango26" })).body, { ok: false, code: "tries" },
       "this phone waits for the hour (asking without a code didn't count)");
     eq((await post(env, { action: "list", device: DEV_B, limit: 5, key: "mango26" })).body.ok, true, "other phones are fine");
+  });
+
+  /* ---------- brute force: guessing the gallery code / admin key ---------- */
+
+  // A new made-up phone code for every guess (any 32 hex characters are accepted).
+  const fakeDevice = (i) => (0x5eed0000 + i).toString(16).padStart(32, "c");
+
+  test("brute force: guessing the gallery code with a new phone code each time is stopped", async function () {
+    const env = fakeGoogle({ props: { GALLERY_KEY: "135790" } });
+    const guest = DEV_A;   // a guest already in before the guessing starts
+    eq((await post(env, { action: "list", device: guest, limit: 5, key: "135790" })).body.ok, true, "the guest is in");
+    const cap = CONFIG.GALLERY_TRIES_ALL_PER_HOUR;
+    ok(cap > 0 && cap <= 200, "a cap on wrong codes from all phones together");
+    let answered = 0;
+    for (let i = 0; i < 400; i++) {
+      const guess = String(100000 + i);   // 100000…100399: all wrong
+      const r = (await post(env, { action: "list", device: fakeDevice(i), limit: 5, key: guess })).body;
+      ok(!r.ok, "a wrong guess never gets in");
+      if (r.code === "key") answered++;
+      else eq(r.code, "tries", "refused, without saying whether the guess was right");
+    }
+    ok(answered <= cap, "at most " + cap + " guesses were checked, got " + answered);
+    eq((await post(env, { action: "list", device: fakeDevice(9999), limit: 5, key: "135790" })).body,
+      { ok: false, code: "tries" }, "even the right code from a new phone is refused until the hour ends");
+    eq((await post(env, { action: "list", device: guest, limit: 5, key: "135790" })).body.ok, true,
+      "a guest already in keeps working");
+    eq((await post(env, { action: "heart", device: guest, id: "nope", on: true })).body.code !== "tries", true,
+      "…for everything, not just the list");
+  });
+
+  test("brute force: a guest typing the code wrong a few times is not locked out by it", async function () {
+    const env = fakeGoogle({ props: { GALLERY_KEY: "135790" } });
+    for (let i = 0; i < 3; i++) await post(env, { action: "list", device: DEV_B, limit: 5, key: "13579" + i });
+    eq((await post(env, { action: "list", device: DEV_B, limit: 5, key: "135790" })).body.ok, true);
+    eq((await post(env, { action: "list", device: fakeDevice(1), limit: 5, key: "135790" })).body.ok, true, "a new phone too");
+  });
+
+  test("brute force: wrong codes and admin keys are counted under the lock (guesses at the same moment all count)", async function () {
+    const env = fakeGoogle({ props: { GALLERY_KEY: "135790", ADMIN_KEY: "246810" } });
+    await post(env, { action: "list", device: DEV_A, limit: 5, key: "000000" });
+    let ev = env.state.events.join(" ");
+    ok(/lock.*release/.test(ev), "a wrong code takes the lock to count it: " + ev);
+    env.state.events.length = 0;
+    await post(env, { action: "sheet", admin: "111111" });
+    ev = env.state.events.join(" ");
+    ok(/lock.*release/.test(ev), "a wrong admin key too: " + ev);
+    env.state.events.length = 0;
+    await post(env, { action: "list", device: DEV_A, limit: 5, key: "135790" });
+    ok(!/lock/.test(env.state.events.join(" ")), "the right code doesn't wait for the lock");
+  });
+
+  test("brute force: lock busy = not checked (\"busy\"), never an uncounted answer", async function () {
+    const env = fakeGoogle({ props: { GALLERY_KEY: "135790", ADMIN_KEY: "246810" }, lockBusy: true });
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "000000" })).body, { ok: false, code: "busy" });
+    eq((await post(env, { action: "sheet", admin: "111111" })).body, { ok: false, code: "busy" });
+    eq((await post(env, { action: "list", device: DEV_A, limit: 5, key: "135790" })).body.ok, true, "the right code still works");
+    eq((await post(env, { action: "sheet", admin: "246810" })).body.ok, true, "the right admin key too");
+  });
+
+  test("brute force: the admin key can be guessed at most ADMIN_TRIES_PER_HOUR times an hour", async function () {
+    const env = fakeGoogle({ props: { ADMIN_KEY: "246810" }, wedding: WEDDING });
+    let answered = 0;
+    for (let i = 0; i < 200; i++) {
+      const r = (await post(env, { action: "sheet", admin: String(300000 + i) })).body;
+      ok(!r.ok, "a wrong key never gets in");
+      if (r.code === "admin") answered++;
+    }
+    eq(answered, CONFIG.ADMIN_TRIES_PER_HOUR, "only that many were checked");
+    eq((await post(env, { action: "sheet", admin: "246810" })).body.code, "admin_locked", "then even the right key waits");
+    eq((await post(env, { action: "docs_list", admin: "246810" })).body.code, "admin_locked", "Documents too");
+    eq((await post(env, { action: "sheet" })).body.ok, true, "guests are not affected");
   });
 
   test("code.gs sheet only gives the tabs on the list", async function () {

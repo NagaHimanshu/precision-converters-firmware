@@ -442,8 +442,10 @@ self.SITE_CONFIG = {
         copied: "Copied",      // shown on it for a moment after tapping
         label: "Enter the code here",
         open: "Open",
+        checking: "Checking…",   // while the code is checked (the Gallery opens only if it is right)
         wrong: "That code didn't work. Please check it and try again.",
         tries: "Too many wrong codes. Please try again in an hour.",
+        failed: "Couldn't check the code. Are you online? Please try again.",
       },
     },
 

@@ -640,7 +640,9 @@
           if (again) again.focus({ preventScroll: true });
         } },
         h("span", { class: "stat-more" }, icon("chevron")),
-        h("small", null, S.stats[key]), h("strong", null, values[key]));
+        h("small", null, S.stats[key]),
+        // --chars: styles.css shrinks a long number to fit the tile, never a short one
+        h("strong", { style: "--chars:" + String(values[key]).length }, values[key]));
     });
     const warnings = [
       t.unpriced && fill(S.unpriced, { count: t.unpriced }),
@@ -746,7 +748,8 @@
       room.paid != null ? S.stats.paid + " " + money(room.paid) : "";
     return h("li", { class: "stay-room" },
       h("div", { class: "stay-room-head" },
-        room.room && h("div", { class: "room" }, h("small", null, S.room), h("strong", null, room.room)),
+        // U+2011 (a hyphen the line can't break at): "1204-A" never splits into "1204-" / "A"
+        room.room && h("div", { class: "room" }, h("small", null, S.room), h("strong", null, String(room.room).replace(/-/g, "\u2011"))),
         h("div", { class: "stay-room-info" },
           (many || st.nights != null) && h("p", { class: "stay-room-nights" },
             [many, st.nights != null ? nightsText(st.nights) : "", room.cost != null ? money(room.cost) : ""]
@@ -859,6 +862,7 @@
   let gallery = null;           // the mounted module
   let galleryState = "idle";    // idle | loading | ready | failed | code (asking for the gallery code)
   let codeMessage = "";         // why the code box is shown again ("" = first time)
+  let codeCheck = 0;            // numbers each check of a typed code; an older answer is dropped
   let galleryRun = 0;           // bumped by each try; a late answer from an older one is dropped
 
   // async = false: the files all download at once and still run in list order.
@@ -929,12 +933,39 @@
     }
   }
 
+  // A gallery code kept on this phone is checked while the Gallery's files load: resolves
+  // "key" / "tries" when the backend refuses it (the Gallery is then not opened at all), or
+  // "" (accepted, no code kept, or no answer, e.g. offline: the Gallery opens and shows the
+  // photos saved on the phone). The answer becomes the Gallery's first page.
+  function checkKeptCode() {
+    const code = storageGet(GALLERY_CODE_KEY) || "";
+    if (!code || !CFG.gallery.endpoint || navigator.onLine === false) return Promise.resolve("");
+    try {
+      const device = galleryDevice();
+      const e = early;
+      const fresh = e && !e.taken && e.raw && e.device === device && e.code === code &&
+        Date.now() - e.at <= CFG.gallery.earlyListMaxAgeMs;
+      const raw = fresh ? e.raw : askList(device, code);
+      if (!fresh) {
+        const answer = raw.then((body) => (body.ok ? body : Promise.reject(new Error("not ok"))));
+        answer.catch(() => {});   // not taken (the code was refused) is not an error
+        early = { device, code, at: Date.now(), raw, answer, taken: false };
+      }
+      return raw.then((body) => (!body.ok && (body.code === "key" || body.code === "tries") ? body.code : ""), () => "");
+    } catch (err) {
+      return Promise.resolve("");
+    }
+  }
+
   function startGallery() {
     const run = ++galleryRun;
     stopGallery();
     galleryState = "loading";
     showGalleryLoading();
-    loadGallery().then(() => {
+    const refused = checkKeptCode();
+    // Refused: the code box at once, even while the files are still on their way.
+    refused.then((refusal) => { if (refusal && run === galleryRun) askGalleryCode(refusal); });
+    Promise.all([loadGallery(), refused]).then(() => {
       if (run !== galleryRun) return;
       const box = h("div", { class: "gallery-root" });
       gallery = self.WeddingGallery.mount(box, {
@@ -979,14 +1010,45 @@
     const digits = CFG.gallery.codeDigits;
     const openButton = h("button", { class: "btn", type: "submit" }, C.open);
     const { input, field } = keyInput({ id: "gallery-code", "data-g": "code-input" }, digits);
+    // The code is checked with the backend first; only a right one opens the Gallery (a
+    // wrong one never shows it, not even the photos saved on the phone).
     const form = h("form", { class: "code-form", novalidate: "", onsubmit: (event) => {
       event.preventDefault();
+      if (openButton.disabled) return;
       const code = keyValue(input, digits);
       if (!code) return input.focus();
-      storageSet(GALLERY_CODE_KEY, code);
-      codeMessage = "";
-      galleryState = "idle";
-      startGallery();
+      const check = ++codeCheck;
+      openButton.disabled = true;
+      openButton.textContent = C.checking;
+      let device = "";
+      // "busy" (many guests at once) is asked again a little later, like the Gallery does.
+      const ask = (n) => askList(device, code).then((body) => (!body.ok && body.code === "busy" && n < CFG.gallery.retries
+        ? new Promise((r) => setTimeout(r, CFG.gallery.retryBackoffMs * Math.pow(2, n))).then(() => ask(n + 1)) : body));
+      Promise.resolve().then(() => {
+        device = galleryDevice();
+        return ask(0);
+      }).then((body) => {
+        if (check !== codeCheck || galleryState !== "code") return;
+        if (body.ok) {
+          storageSet(GALLERY_CODE_KEY, code);
+          codeMessage = "";
+          // That answer is the Gallery's first page: it doesn't ask again.
+          early = { device, code, at: Date.now(), raw: Promise.resolve(body), answer: Promise.resolve(body), taken: false };
+          galleryState = "idle";
+          return startGallery();
+        }
+        if (body.code !== "key" && body.code !== "tries") throw new Error("answered " + body.code);
+        codeMessage = body.code === "tries" ? C.tries : C.wrong;
+        showCodeCard();
+      }).catch((err) => {
+        if (check !== codeCheck || galleryState !== "code") return;
+        // Not checked (offline, backend busy): the typed code stays, to try again.
+        console.warn("Gallery code check failed:", err);
+        codeMessage = C.failed;
+        showMessage();
+        openButton.disabled = false;
+        openButton.textContent = C.open;
+      });
     } },
     h("label", { for: "gallery-code" }, C.label),
     field,
@@ -1001,9 +1063,16 @@
         decoding: "async" })));
     galleryCard(
       h("h3", { "data-g": "state" }, C.title),
-      h("ol", { class: "code-steps" }, steps, h("li", { class: "code-step" }, form)),
-      codeMessage && h("p", { class: "code-message", role: "alert", "data-g": "code-message" }, codeMessage));
-    $("gallery-body").firstElementChild.classList.add("code-card");
+      h("ol", { class: "code-steps" }, steps, h("li", { class: "code-step" }, form)));
+    const card = $("gallery-body").firstElementChild;
+    card.classList.add("code-card");
+    // Why the box is shown (again), under it; none the first time.
+    function showMessage() {
+      const old = card.querySelector('[data-g="code-message"]');
+      if (old) old.remove();
+      if (codeMessage) card.append(h("p", { class: "code-message", role: "alert", "data-g": "code-message" }, codeMessage));
+    }
+    showMessage();
   }
 
   // The word to type (e.g. in WhatsApp's search), on a button that copies it. Where the
@@ -1052,6 +1121,24 @@
     return device;
   }
 
+  // One request for the first page of All photos, straight to the backend (the Gallery's
+  // files aren't needed). Resolves the answer ({ ok: true, … } or { ok: false, code });
+  // rejects when there is no answer (offline, too slow, not the backend's).
+  function askList(device, code) {
+    const G = CFG.gallery;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), G.requestTimeoutMs);
+    const answer = fetch(G.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "list", device, limit: G.pageSize }, code ? { key: code } : {})),
+      signal: controller.signal,
+    }).then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+      .then((body) => (body && typeof body.ok === "boolean" ? body : Promise.reject(new Error("bad answer"))));
+    answer.then(() => clearTimeout(timer), () => clearTimeout(timer));
+    return answer;
+  }
+
   function askEarly() {
     const G = CFG.gallery;
     if (!earlyDue || early || !G.endpoint || !(G.earlyListDelayMs > 0) || galleryState !== "idle") return;
@@ -1059,26 +1146,19 @@
     try {
       const device = galleryDevice();
       const code = storageGet(GALLERY_CODE_KEY) || "";
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), G.requestTimeoutMs);
-      const answer = fetch(G.endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(Object.assign({ action: "list", device, limit: G.pageSize }, code ? { key: code } : {})),
-        signal: controller.signal,
-      }).then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
-        .then((body) => {
-          // The answer also says whether the Gallery wants a code, so tapping it can ask at once
-          // (and stops asking if GALLERY_KEY was removed).
-          if (body && body.ok === true) {
-            if (!code) storageRemove(GALLERY_NEEDS_CODE_KEY);
-            return body;
-          }
-          if (body && (body.code === "key" || body.code === "tries")) storageSet(GALLERY_NEEDS_CODE_KEY, "1");
-          return Promise.reject(new Error("not ok"));
-        });
-      answer.then(() => clearTimeout(timer), () => clearTimeout(timer));
-      early = { device, at: Date.now(), answer, taken: false };
+      const raw = askList(device, code);
+      const answer = raw.then((body) => {
+        // The answer also says whether the Gallery wants a code, so tapping it can ask at once
+        // (and stops asking if GALLERY_KEY was removed).
+        if (body.ok) {
+          if (!code) storageRemove(GALLERY_NEEDS_CODE_KEY);
+          return body;
+        }
+        if (body.code === "key" || body.code === "tries") storageSet(GALLERY_NEEDS_CODE_KEY, "1");
+        return Promise.reject(new Error("not ok"));
+      });
+      answer.catch(() => {});   // never taken (the Gallery not opened) is not an error
+      early = { device, code, at: Date.now(), raw, answer, taken: false };
     } catch (err) {
       early = { taken: true };   // not asked; the Gallery asks itself
     }
